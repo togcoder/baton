@@ -6,8 +6,9 @@ Nhờ vậy test không cần giả lập màn hình.
 
 from __future__ import annotations
 
+from .end import EndReport
 from .session import Briefing, Overview
-from .workspace import STATE, HANDOFF
+from .workspace import HANDOFF, STATE
 
 WIDTH = 68
 
@@ -90,4 +91,39 @@ def render_missing_docs(overview: Overview) -> str:
     lines.extend(f"  ✗ {relative} — {description}" for relative, description in overview.missing)
     lines.append("")
     lines.append("Tạo đủ các file trên rồi chạy lại.")
+    return "\n".join(lines)
+
+
+def render_error(msg: str) -> str:
+    return f"✗ LỖI: {msg}"
+
+
+def render_success(msg: str) -> str:
+    return f"✓ {msg}"
+
+
+def render_end_report(report: EndReport) -> str:
+    label = f"s{report.session_number:02d}" if report.session_number else "?"
+    lines = [_rule(f"ĐÓNG PHIÊN {label}"), ""]
+
+    for check in report.checks:
+        lines.append(f"  {'✓' if check.passed else '✗'} {check.name}")
+        if not check.passed and check.detail:
+            lines.append(f"      {check.detail}")
+
+    lines.append("")
+
+    if report.journal_just_created:
+        lines.append(f"  Đã tạo sẵn {report.journal_path} — hãy điền vào.")
+        lines.append("")
+
+    if report.passed:
+        lines.append(f"Phiên {label} đã đủ điều kiện đóng. Chốt lại bằng:")
+        lines.append("")
+        lines.append("  git add -A")
+        lines.append(f'  git commit -m "[{label}][vùng] tóm tắt thay đổi"')
+    else:
+        remaining = sum(1 for check in report.checks if not check.passed)
+        lines.append(f"Còn {remaining} việc chưa xong. Làm xong rồi chạy lại lệnh này.")
+
     return "\n".join(lines)

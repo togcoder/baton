@@ -10,8 +10,12 @@ import argparse
 import sys
 
 from . import __version__
+from .adr import cmd_adr_new
+from .end import run_end_checks
+from .init import cmd_init
 from .render import (
     render_briefing,
+    render_end_report,
     render_missing_docs,
     render_overview,
     render_workspace_not_found,
@@ -58,6 +62,16 @@ def cmd_start(_args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def cmd_end(_args: argparse.Namespace) -> int:
+    """Nghi thức đóng phiên: chặn nếu chưa để lại đủ dấu vết cho phiên sau."""
+    workspace = Workspace.discover()
+    print("Đang chạy test...")
+    report = run_end_checks(workspace)
+    print()
+    print(render_end_report(report))
+    return EXIT_OK if report.passed else EXIT_FAIL
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="baton",
@@ -70,6 +84,15 @@ def build_parser() -> argparse.ArgumentParser:
     commands = parser.add_subparsers(title="lệnh", metavar="")
     commands.add_parser("status", help="dự án đang ở đâu").set_defaults(handler=cmd_status)
     commands.add_parser("start", help="in bối cảnh mở phiên mới").set_defaults(handler=cmd_start)
+    commands.add_parser("end", help="đóng phiên làm việc").set_defaults(handler=cmd_end)
+    commands.add_parser("init", help="khởi tạo dự án Baton mới").set_defaults(handler=cmd_init)
+    
+    adr_parser = commands.add_parser("adr", help="quản lý quyết định (ADR)")
+    adr_subs = adr_parser.add_subparsers(title="lệnh con", metavar="")
+    adr_new = adr_subs.add_parser("new", help="tạo quyết định mới")
+    adr_new.add_argument("title", help="tiêu đề quyết định")
+    adr_new.set_defaults(handler=cmd_adr_new)
+    
     return parser
 
 
