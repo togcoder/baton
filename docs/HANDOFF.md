@@ -1,7 +1,7 @@
 # Bàn giao cho phiên sau
 
-**Từ:** phiên s08 · 2026-08-09 (Gemini Antigravity)
-**Cho:** phiên s09
+**Từ:** phiên s09 · 2026-08-09 (Gemini 3.6 Flash)
+**Cho:** phiên s10
 
 > Phiên sau **viết đè** toàn bộ file này khi kết thúc. Giữ nguyên các đề mục.
 
@@ -9,34 +9,31 @@
 
 ## 1. Nhiệm vụ tiếp theo
 
-Phiên s08 đã hoàn thành việc đưa `doctor` vào CI và thêm luật "commit sớm" vào `CLAUDE.md`.
-Tiếp theo ở phiên s09, bạn cần triển khai một trong các tính năng quan trọng sau:
-1. **Hook tự động nạp bối cảnh cho Antigravity / Gemini CLI**: Tương tự như đã làm cho Claude Code ở s07, hãy thiết lập để người dùng hệ thống này cũng tự động gọi `baton start` khi phiên bắt đầu. (Lưu ý: tham khảo tài liệu skill của Antigravity để viết).
-2. **Đồng bộ GitHub Issues**: Lấy issue từ GitHub để hiển thị vào trong terminal / sổ sách.
-3. **Đóng gói `.exe`**: Dùng công cụ đóng gói để người dùng có thể chạy `baton` không cần cài Python.
-
-Hãy thảo luận với chủ dự án (người dùng) để chọn 1 trong 3 nhiệm vụ trên trước khi bắt tay làm. Nếu tự động, hãy làm hook Antigravity.
+Phiên s09 đã hoàn thành tính năng đồng bộ và hiển thị GitHub Issues (`baton issue sync` & `baton issue list`).
+Ở phiên s10, bạn cần triển khai 1 trong các nhiệm vụ kế tiếp:
+1. **Hook tự động nạp bối cảnh cho Antigravity / Gemini CLI**: Mở rộng hệ thống hook tự động chạy `baton start` khi người dùng mở phiên làm việc mới trên Antigravity / Gemini CLI.
+2. **Đóng gói file `.exe`**: Nghiên cứu và đóng gói Baton thành file nhị phân độc lập chạy được trên Windows không cần Python môi trường. (Nhớ tạo ADR mới nếu cần dùng thư viện ngoài như PyInstaller/Nuitka).
 
 ## 2. Tiêu chí nghiệm thu
 
-- Mã nguồn hoạt động tốt, 100% tests hiện tại vẫn pass.
-- Các bài test mới phải được viết cho bất kỳ đoạn logic mới nào được thêm vào.
-- Nếu thêm thư viện ngoài, phải tạo ADR trước (nhắc lại: ADR-0002 quy định không thư viện ngoài, cần có ngoại lệ nếu đóng gói hoặc gọi API).
+- 71 tests hiện tại tiếp tục giữ màu xanh (`python -m pytest -q`).
+- Bổ sung unit test đầy đủ cho tính năng mới.
+- Cập nhật thông tin phiên s10 vào `docs/MODELS.md`.
 
 ## 3. Bẫy đã gặp / lưu ý
 
-- Máy Windows, đường dẫn có dấu cách. Luôn `pathlib`, `encoding="utf-8"`.
-- Nếu dùng PowerShell để commit, chú ý các ký tự đặc biệt hoặc command chain. Khuyến nghị chạy từng lệnh riêng lẻ.
-- Cứ xong một mẩu chạy được thì phải commit ngay (luật trong CLAUDE.md).
+- Windows đường dẫn dùng `pathlib`, `encoding="utf-8"`.
+- Đảm bảo tuân thủ "Commit sớm từng mẩu" trong `CLAUDE.md`.
+- `baton issue sync` ghi ra file `docs/ISSUES.md`, đây không phải tài liệu bắt buộc nhưng nằm trong luồng dữ liệu của M4.
 
 ## 4. Feedback của chủ dự án
 
 - Chủ dự án không đọc code, chỉ chạy lệnh. Luôn cung cấp một lệnh cụ thể để họ tự chạy thử.
 - Bắt buộc cập nhật bảng `docs/MODELS.md` khi đóng phiên.
 
-## 5. Sau đó (s10+)
+## 5. Sau đó (s11+)
 
-- (Phụ thuộc vào nhiệm vụ s09 đã chọn) - Hoàn thiện các tính năng còn lại trong backlog.
+- Thống kê phiên làm việc (M5).
 
 ## 6. KHÔNG được đụng vào
 

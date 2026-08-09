@@ -14,6 +14,7 @@
 | s06 | 2026-08-09 | Claude Opus 5 | Claude Code | `baton doctor` — soi tính nhất quán sổ sách, 17 test | *(chưa có)* |
 | s07 | 2026-08-09 | Gemini 3.6 Flash | Antigravity | `hook install` & `hook status` cho Claude Code, 4 test | *(chưa có)* |
 | s08 | 2026-08-09 | Gemini (Antigravity) | Antigravity | Đưa `baton doctor` vào CI, thêm luật commit sớm | *(chưa có)* |
+| s09 | 2026-08-09 | Gemini 3.6 Flash | Antigravity | Tính năng `baton issue sync` và `baton issue list` đồng bộ GitHub Issues, 5 test | *(chưa có)* |
 
 ## Hướng dẫn cho phiên sau
 
