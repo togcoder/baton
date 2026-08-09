@@ -45,6 +45,9 @@ Chủ dự án gõ `python -m baton end` và:
 - `pytest` phải cài sẵn trên máy (`python -m pip install pytest`). Đây là công cụ test,
   không tính là phụ thuộc của sản phẩm.
 - Chưa có thư viện ngoài nào. Muốn thêm phải viết ADR trước (xem `CLAUDE.md`).
+- **Máy chưa đặt danh tính git** (`user.name` / `user.email` toàn cục đều trống).
+  Phiên s01 phải commit bằng `git -c user.name=... -c user.email=... commit`.
+  Nếu chủ dự án chưa tự đặt, cứ dùng lại cách đó thay vì báo lỗi rồi dừng.
 
 ## 4. Feedback của chủ dự án
 
