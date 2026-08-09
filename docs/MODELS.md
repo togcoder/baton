@@ -10,6 +10,7 @@
 | s02 | 2026-08-09 | Gemini (antigravity) + Claude Opus 5 | Antigravity + Claude Code | `end`, `init`, `adr new`, GitHub repo + CI | *(chưa có)* |
 | s03 | 2026-08-09 | Gemini 3.1 Pro | Antigravity | Refactor templates + kiến trúc init/adr | *(chưa có)* |
 | s04 | 2026-08-09 | Claude Opus 4.6 | Antigravity | `pause`, start nhận dạng pause, bảng model | *(chưa có)* |
+| s05 | 2026-08-09 | Gemini 3.6 Flash | Antigravity | Phát hiện phiên bị cắt ngang đột ngột trong `start`, 4 test | *(chưa có)* |
 
 ## Hướng dẫn cho phiên sau
 

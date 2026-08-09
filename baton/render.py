@@ -185,3 +185,26 @@ def render_pause_warning(info) -> str:
     lines.append("Hãy tiếp tục từ chỗ phiên trước dừng lại, hoặc chạy `baton end` để đóng hẳn.")
     lines.append("")
     return "\n".join(lines)
+
+
+def render_interrupted_warning(info) -> str:
+    """Cảnh báo hiển thị khi baton start phát hiện phiên trước bị cắt ngang đột ngột."""
+    if not info.is_interrupted:
+        return ""
+    lines = [
+        _rule("⚠ PHIÊN TRƯỚC BỊ CẮT NGANG ĐỘT NGỘT"),
+        "",
+        "Phát hiện có thay đổi chưa commit nhưng chưa có HANDOFF hay nhật ký mới.",
+        "Có thể phiên trước đã cạn token giữa chừng.",
+        "",
+        _field("Commit cuối", info.last_commit),
+        _field("Trạng thái test", info.test_summary),
+        "",
+        "File đang sửa dở:",
+    ]
+    lines.extend(f"    - {f}" for f in info.dirty_files)
+    lines.append("")
+    lines.append("Hãy kiểm tra lại mã nguồn và tiếp tục phiên làm việc.")
+    lines.append("")
+    return "\n".join(lines)
+

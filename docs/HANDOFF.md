@@ -1,7 +1,7 @@
 # Bàn giao cho phiên sau
 
-**Từ:** phiên s04 · 2026-08-09 (Claude Opus 4.6)
-**Cho:** phiên s05
+**Từ:** phiên s05 · 2026-08-09 (Gemini 3.6 Flash)
+**Cho:** phiên s06
 
 > Phiên sau **viết đè** toàn bộ file này khi kết thúc. Giữ nguyên các đề mục.
 
@@ -9,52 +9,39 @@
 
 ## 1. Nhiệm vụ tiếp theo
 
-Triển khai **phát hiện phiên bị cắt ngang đột ngột** trong `baton start` — lưới an toàn
-cho trường hợp agent cạn token mà không kịp gọi `baton pause`.
+Triển khai **`baton doctor`** — công cụ kiểm tra tính nhất quán của không gian làm việc Baton.
 
-Thiết kế đã ghi trong `docs/BACKLOG.md`, mục "Cạn token giữa chừng":
-
-Ba dấu hiệu cùng lúc ⇒ kết luận phiên trước bị cắt:
-1. Có thay đổi chưa commit (git có modified/staged files)
-2. HANDOFF không đổi so với commit gần nhất
-3. Không có nhật ký mới so với phiên cuối đã ghi
-
-Khi phát hiện, `baton start` in ra:
-- Commit cuối là gì
-- File nào đang dở
-- Test đang đỏ ở đâu
+Chi tiết thiết kế (từ `docs/BACKLOG.md`):
+`baton doctor` kiểm tra:
+1. `docs/STATE.md` có quá dài không (cảnh báo nếu > 100 dòng hoặc > 1 trang).
+2. `docs/HANDOFF.md` có chưa được cập nhật so với phiên gần nhất không.
+3. `docs/journal/` có bị nhảy số hiệu phiên không (ví dụ s01 -> s03 thiếu s02).
+4. Các tài liệu bắt buộc có đủ không.
 
 ## 2. Tiêu chí nghiệm thu
 
-- `python -m baton start` trong trạng thái "có file sửa dở, HANDOFF cũ, không journal mới"
-  → in cảnh báo rõ ràng kèm danh sách file.
-- Có test tự động giả lập trạng thái cắt ngang và kiểm tra output.
+- Lệnh `python -m baton doctor` chạy và in ra báo cáo dạng kiểm tra `[✓] / [!] / [✗]`.
+- Có test tự động cho `baton doctor` trong `tests/test_doctor.py`.
 - `python -m pytest -q` xanh.
-- Cập nhật `docs/MODELS.md` với thông tin model AI của phiên s05.
+- Cập nhật `docs/MODELS.md` với thông tin model AI của phiên s06.
 
 ## 3. Bẫy đã gặp / lưu ý
 
 - Máy Windows, đường dẫn có dấu cách. Luôn dùng `pathlib`, `encoding="utf-8"`.
-- Module đọc file thì không in màn hình. Logic ở module riêng, CLI điều phối, render định dạng.
-- `sys.executable` khi gọi Python con, `cwd=workspace.root` khi gọi subprocess.
+- Module đọc file thì không in màn hình (`doctor.py` trả về dataclass, `render.py` định dạng, `cli.py` in).
 - Cửa gác `baton end` không được nới lỏng.
-- Lệnh `pause` dùng file `.baton/paused.json` — đây là trạng thái duy nhất nằm ngoài `docs/`.
 
 ## 4. Feedback của chủ dự án
 
-- Chủ dự án muốn theo dõi xem model nào mạnh đến mức nào. Đã tạo `docs/MODELS.md` —
-  **bắt buộc** thêm dòng khi đóng phiên.
-- Chủ dự án không đọc code, chỉ chạy lệnh. Luôn kết thúc bằng một thứ họ tự chạy được.
+- Cần ghi nhận thông tin model AI chính xác vào `docs/MODELS.md` khi đóng phiên để chủ dự án tiện đánh giá.
 
-## 5. Sau đó (s06+)
+## 5. Sau đó (s07+)
 
-- Hook `SessionStart` cho Claude Code.
+- Hook `SessionStart` cho Claude Code / Antigravity CLI.
 - Đồng bộ GitHub Issues.
-- `baton doctor`.
 
 ## 6. KHÔNG được đụng vào
 
-- `docs/CHARTER.md` — hiến pháp, chỉ đổi khi có ADR.
+- `docs/CHARTER.md` — hiến pháp.
 - `docs/decisions/ADR-0001`, `ADR-0002` — đã chốt.
-- Cửa gác trong `baton/end.py` — đã kiên cố, đừng nới lỏng.
-- Bộ file mẫu trong `baton/templates/` — s03 vừa viết lại.
+- Cửa gác trong `baton/end.py`.

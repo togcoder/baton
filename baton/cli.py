@@ -13,6 +13,7 @@ from . import __version__
 from .adr import create_adr
 from .end import run_end_checks
 from .init import run_init
+from .interrupted import check_interrupted
 from .pause import clear_pause, read_pause, run_pause
 from .render import (
     render_briefing,
@@ -24,6 +25,7 @@ from .render import (
     render_adr_result,
     render_pause_result,
     render_pause_warning,
+    render_interrupted_warning,
 )
 from .session import briefing, next_session_number, overview
 from .workspace import Workspace, WorkspaceNotFound
@@ -63,11 +65,16 @@ def cmd_start(_args: argparse.Namespace) -> int:
     if not snapshot.is_healthy:
         print(render_missing_docs(snapshot), file=sys.stderr)
         return EXIT_FAIL
-    # Phát hiện phiên trước bị tạm dừng
+    # Phát hiện phiên trước bị tạm dừng (chủ động)
     pause_info = read_pause(workspace)
     warning = render_pause_warning(pause_info)
     if warning:
         print(warning)
+    else:
+        # Phát hiện phiên trước bị cắt ngang đột ngột (cạn token)
+        interrupted_info = check_interrupted(workspace)
+        if interrupted_info.is_interrupted:
+            print(render_interrupted_warning(interrupted_info))
     print(render_briefing(briefing(workspace)))
     return EXIT_OK
 
