@@ -21,7 +21,8 @@ Nếu bạn muốn hiểu dự án là gì, đọc `docs/CHARTER.md`.
 2. Cập nhật `docs/STATE.md` — **tối đa 1 trang**. Xoá phần đã cũ, đừng chỉ cộng dồn.
 3. Ghi `docs/journal/<YYYY-MM-DD>-s<NN>.md`: đã làm gì, hỏng ở đâu, học được gì.
 4. **Viết đè** `docs/HANDOFF.md` cho phiên sau, theo đúng khuôn mẫu có sẵn trong file.
-5. Commit theo quy ước: `[sNN][vùng] mô tả ngắn` — ví dụ `[s03][cli] thêm lệnh end`.
+5. **Thêm dòng** vào `docs/MODELS.md` — ghi tên model AI, công cụ, và việc chính đã làm.
+6. Commit theo quy ước: `[sNN][vùng] mô tả ngắn` — ví dụ `[s03][cli] thêm lệnh end`.
 
 ---
 
@@ -62,6 +63,7 @@ Nếu bạn muốn hiểu dự án là gì, đọc `docs/CHARTER.md`.
 | `docs/STATE.md` | Trạng thái sống. Đọc đầu phiên, ghi cuối phiên |
 | `docs/HANDOFF.md` | Cây gậy tiếp sức giữa hai phiên |
 | `docs/BACKLOG.md` | Việc thấy dọc đường nhưng chưa làm |
+| `docs/MODELS.md` | Bảng theo dõi model AI theo phiên — **bắt buộc cập nhật khi đóng phiên** |
 | `docs/decisions/` | ADR — quyết định kèm lý do |
 | `docs/journal/` | Nhật ký từng phiên, chỉ ghi thêm, không sửa cũ |
 | `baton/` | Mã nguồn công cụ |
@@ -73,4 +75,6 @@ Nếu bạn muốn hiểu dự án là gì, đọc `docs/CHARTER.md`.
 python -m pytest -q          # chạy test
 python -m baton status       # dự án đang ở đâu
 python -m baton start        # in bối cảnh mở phiên
+python -m baton end          # đóng phiên (cửa gác)
+python -m baton pause --step "..." --next "..."  # tạm dừng khi cạn token
 ```

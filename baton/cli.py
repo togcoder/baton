@@ -13,6 +13,7 @@ from . import __version__
 from .adr import create_adr
 from .end import run_end_checks
 from .init import run_init
+from .pause import clear_pause, read_pause, run_pause
 from .render import (
     render_briefing,
     render_end_report,
@@ -21,8 +22,10 @@ from .render import (
     render_workspace_not_found,
     render_init_result,
     render_adr_result,
+    render_pause_result,
+    render_pause_warning,
 )
-from .session import briefing, overview
+from .session import briefing, next_session_number, overview
 from .workspace import Workspace, WorkspaceNotFound
 
 EXIT_OK = 0
@@ -60,6 +63,11 @@ def cmd_start(_args: argparse.Namespace) -> int:
     if not snapshot.is_healthy:
         print(render_missing_docs(snapshot), file=sys.stderr)
         return EXIT_FAIL
+    # Phát hiện phiên trước bị tạm dừng
+    pause_info = read_pause(workspace)
+    warning = render_pause_warning(pause_info)
+    if warning:
+        print(warning)
     print(render_briefing(briefing(workspace)))
     return EXIT_OK
 
@@ -71,6 +79,8 @@ def cmd_end(_args: argparse.Namespace) -> int:
     report = run_end_checks(workspace)
     print()
     print(render_end_report(report))
+    if report.passed:
+        clear_pause(workspace)
     return EXIT_OK if report.passed else EXIT_FAIL
 
 
@@ -90,6 +100,22 @@ def cmd_adr_new(args: argparse.Namespace) -> int:
     return EXIT_OK if result.success else EXIT_FAIL
 
 
+def cmd_pause(args: argparse.Namespace) -> int:
+    """Tạm dừng phiên khi cạn token hoặc cần ngắt."""
+    workspace = Workspace.discover()
+    number = next_session_number(workspace)
+    result = run_pause(
+        workspace,
+        session_number=number,
+        current_step=args.step,
+        dirty_files=args.dirty or "",
+        tried_and_failed=args.tried or "",
+        next_step=args.next,
+    )
+    print(render_pause_result(result))
+    return EXIT_OK if result.success else EXIT_FAIL
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="baton",
@@ -104,7 +130,14 @@ def build_parser() -> argparse.ArgumentParser:
     commands.add_parser("start", help="in bối cảnh mở phiên mới").set_defaults(handler=cmd_start)
     commands.add_parser("end", help="đóng phiên làm việc").set_defaults(handler=cmd_end)
     commands.add_parser("init", help="khởi tạo dự án Baton mới").set_defaults(handler=cmd_init)
-    
+
+    pause_parser = commands.add_parser("pause", help="tạm dừng phiên (khi cạn token)")
+    pause_parser.add_argument("--step", required=True, help="đang ở bước nào")
+    pause_parser.add_argument("--dirty", default="", help="file nào sửa dở")
+    pause_parser.add_argument("--tried", default="", help="đã thử gì và thất bại")
+    pause_parser.add_argument("--next", required=True, help="bước kế tiếp cụ thể")
+    pause_parser.set_defaults(handler=cmd_pause)
+
     adr_parser = commands.add_parser("adr", help="quản lý quyết định (ADR)")
     adr_subs = adr_parser.add_subparsers(title="lệnh con", metavar="")
     adr_new = adr_subs.add_parser("new", help="tạo quyết định mới")

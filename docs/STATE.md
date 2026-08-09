@@ -1,26 +1,35 @@
 # Trạng thái hiện tại
 
-**Cập nhật:** 2026-08-09 · phiên s03
-**Giai đoạn:** M1 — Vòng đời phiên (gần xong)
+**Cập nhật:** 2026-08-09 · phiên s04
+**Giai đoạn:** M1 — Vòng đời phiên (xong)
 
 ## Đang ở đâu
 
-Phiên s03 đã sửa thành công lệnh `baton init`. Hiện tại, bộ file mẫu trong `baton/templates` đã được chuyển sang định dạng "khuôn rỗng có chỗ điền", đảm bảo khi chạy `init` ở dự án mới, người dùng không bị dính nội dung của chính Baton nữa. Các module `init.py` và `adr.py` đã được refactor để đảm bảo tuân thủ kiến trúc: tách biệt logic và CLI/in ấn (sử dụng dataclasses và `render.py`).
+Phiên s04 hoàn thành M1: lệnh `baton pause` đã hoạt động, `baton start` tự nhận ra phiên
+trước bị tạm dừng và hiển thị cảnh báo chi tiết, `baton end` tự dọn dẹp trạng thái pause
+khi đóng phiên thành công. Thêm file `docs/MODELS.md` để theo dõi model AI theo phiên.
+
+Toàn bộ vòng đời phiên giờ đã đầy đủ: `init` → `start` → (làm việc) → `pause` hoặc `end`.
 
 ## Đã xong
 
-- [x] Sửa `baton init` để sinh ra tài liệu khuôn mẫu rỗng, không chứa chữ "Baton".
-- [x] Refactor `init.py` và `adr.py` để không in ra màn hình.
-- [x] Giữ CI xanh với 36 tests tự động.
+- [x] M0: `status`, `start` — nền móng
+- [x] M1: `end` (cửa gác), `init` (khuôn mẫu rỗng), `pause` (tạm dừng)
+- [x] `adr new` — quản lý quyết định
+- [x] `start` nhận ra pause và cảnh báo
+- [x] `end` dọn dẹp pause khi đóng thành công
+- [x] `docs/MODELS.md` — bảng theo dõi model AI
+- [x] 41 tests xanh
 
 ## Chưa xong (gần nhất trước)
 
-- [ ] `baton pause` — nghi thức bỏ dở khi agent cạn token giữa chừng.
-- [ ] `baton start` tự nhận ra phiên trước bị cắt ngang.
-- [ ] Hook `SessionStart` cho Claude Code.
-- [ ] Đồng bộ GitHub Issues.
+- [ ] `baton start` tự nhận ra phiên bị cắt ngang (không kịp pause) — 3 dấu hiệu
+- [ ] Hook `SessionStart` cho Claude Code
+- [ ] Đồng bộ GitHub Issues
+- [ ] `baton doctor` — kiểm tra tính nhất quán
 
 ## Nợ kỹ thuật / rủi ro đã biết
 
-- Cửa gác STATE/HANDOFF dựa vào "file có thay đổi chưa commit" bằng `git status`. Do đó nếu commit giữa phiên thì nó báo sai.
-- Danh tính git đặt ở mức repo (`togcoder`), chưa đặt toàn cục.
+- Cửa gác STATE/HANDOFF dựa vào git status. Nếu commit giữa phiên thì báo sai.
+- `baton start` chưa phát hiện phiên bị cắt ngang đột ngột (chỉ phát hiện pause chủ động).
+- Danh tính git đặt ở mức repo (`togcoder`), chưa toàn cục.

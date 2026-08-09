@@ -150,3 +150,38 @@ def render_adr_result(result: 'AdrResult') -> str:
     if not result.success:
         return render_error(result.error)
     return render_success(f"Đã tạo {result.path}")
+
+
+def render_pause_result(result) -> str:
+    if not result.success:
+        return render_error(result.error)
+    return render_success(
+        f"Đã tạm dừng phiên. Trạng thái ghi tại {result.path}\n"
+        f"Phiên sau sẽ thấy cảnh báo khi chạy `baton start`."
+    )
+
+
+def render_pause_warning(info) -> str:
+    """Cảnh báo hiển thị khi baton start phát hiện phiên trước bị tạm dừng."""
+    if not info.exists:
+        return ""
+    lines = [
+        _rule("⚠ PHIÊN TRƯỚC BỊ TẠM DỪNG"),
+        "",
+    ]
+    if info.state is not None:
+        s = info.state
+        lines.append(_field("Phiên", f"s{s.session_number:02d}"))
+        lines.append(_field("Thời điểm", s.timestamp))
+        lines.append(_field("Đang ở bước", s.current_step))
+        if s.dirty_files:
+            lines.append(_field("File sửa dở", s.dirty_files))
+        if s.tried_and_failed:
+            lines.append(_field("Đã thử/thất bại", s.tried_and_failed))
+        lines.append(_field("Bước kế tiếp", s.next_step))
+    else:
+        lines.append("  (File trạng thái tạm dừng bị hỏng, không đọc được chi tiết.)")
+    lines.append("")
+    lines.append("Hãy tiếp tục từ chỗ phiên trước dừng lại, hoặc chạy `baton end` để đóng hẳn.")
+    lines.append("")
+    return "\n".join(lines)
