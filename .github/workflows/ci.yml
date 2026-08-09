@@ -24,3 +24,6 @@ jobs:
       # Lệnh người dùng thật sự gõ cũng phải chạy được, không chỉ test.
       # Phiên s01 đã dính đúng cái bẫy này.
       - run: python -m baton status
+
+      # Khám sổ sách, đảm bảo tài liệu được duy trì đúng quy ước
+      - run: python -m baton doctor

@@ -46,6 +46,8 @@ Nếu bạn muốn hiểu dự án là gì, đọc `docs/CHARTER.md`.
 - **Bám phạm vi.** Chỉ làm việc được giao trong `HANDOFF.md`. Thấy việc khác đáng làm
   thì ghi vào `docs/BACKLOG.md` rồi đi tiếp. Đừng tự ý mở rộng.
 
+- **Commit sớm từng mẩu.** Cứ xong một mẩu chạy được thì commit ngay, đừng đợi đến cuối phiên. Việc này giúp phòng ngừa mất mát công sức khi cạn token giữa chừng.
+
 - **Không thêm thư viện ngoài nếu chưa có ADR.** Mặc định là thư viện chuẩn của Python.
   Lý do: chủ dự án là người mới, mỗi phụ thuộc là một thứ có thể hỏng mà họ không sửa được.
 
