@@ -11,8 +11,7 @@ tách đôi: nếu bạn sửa luật, sửa trong `CLAUDE.md`.
 ## Tóm tắt 30 giây
 
 1. Đọc `docs/STATE.md` và `docs/HANDOFF.md` trước khi làm gì.
-2. Chạy `python -m pytest -q`. Đỏ thì sửa trước.
+2. Chạy test trước (ví dụ `pytest`, tuỳ dự án). Đỏ thì sửa trước.
 3. Làm đúng việc được giao trong `HANDOFF.md`, không mở rộng phạm vi.
 4. Kết thúc: test xanh → cập nhật `STATE.md` → ghi `docs/journal/` → viết đè `HANDOFF.md`.
-5. Chủ dự án **không đọc code**. Nói bằng ngôn ngữ người dùng, và đừng bao giờ
-   báo "xong" khi test đang đỏ.
+5. Nói bằng ngôn ngữ người dùng, và đừng bao giờ báo "xong" khi test đang đỏ.

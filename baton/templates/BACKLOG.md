@@ -1,11 +1,13 @@
-# Việc thấy dọc đường
+# Việc thấy dọc đường nhưng chưa làm
 
-> Thấy việc đáng làm nhưng ngoài phạm vi phiên hiện tại → ghi vào đây rồi đi tiếp.
-> Đừng tự ý mở rộng phạm vi. Mỗi mục một dòng, ghi kèm phiên phát hiện.
+Ghi chép nhanh những ý tưởng, lỗi nhỏ, hoặc tái cấu trúc đáng làm nhưng nằm
+ngoài phạm vi của phiên hiện tại. Đừng tự tiện mở rộng phạm vi; ghi vào đây
+rồi đi tiếp.
 
-- [ ] `baton doctor` — kiểm tra tính nhất quán: STATE quá dài, HANDOFF cũ, journal thiếu · *s01*
-- [ ] Tự suy số hiệu phiên thay vì gõ tay · *s01*
-- [ ] Đóng gói thành `.exe` để chạy không cần Python · *s01*
-- [ ] Bản tóm tắt dự án tự sinh cho model mới (nén CHARTER + ARCHITECTURE + STATE) · *s01*
-- [ ] Cảnh báo khi một ADR bị mâu thuẫn với code hiện tại · *s01*
-- [ ] Sinh `AGENTS.md` tự động từ `CLAUDE.md` để hai file không lệch nhau · *s01*
+## Bug
+
+- ...
+
+## Ý tưởng / Cải tiến
+
+- ...

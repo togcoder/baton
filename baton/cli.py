@@ -10,15 +10,17 @@ import argparse
 import sys
 
 from . import __version__
-from .adr import cmd_adr_new
+from .adr import create_adr
 from .end import run_end_checks
-from .init import cmd_init
+from .init import run_init
 from .render import (
     render_briefing,
     render_end_report,
     render_missing_docs,
     render_overview,
     render_workspace_not_found,
+    render_init_result,
+    render_adr_result,
 )
 from .session import briefing, overview
 from .workspace import Workspace, WorkspaceNotFound
@@ -70,6 +72,22 @@ def cmd_end(_args: argparse.Namespace) -> int:
     print()
     print(render_end_report(report))
     return EXIT_OK if report.passed else EXIT_FAIL
+
+
+def cmd_init(_args: argparse.Namespace) -> int:
+    """Khởi tạo dự án mới."""
+    from pathlib import Path
+    result = run_init(Path.cwd())
+    print(render_init_result(result))
+    return EXIT_OK if result.success else EXIT_FAIL
+
+
+def cmd_adr_new(args: argparse.Namespace) -> int:
+    """Tạo ADR mới."""
+    workspace = Workspace.discover()
+    result = create_adr(workspace, args.title)
+    print(render_adr_result(result))
+    return EXIT_OK if result.success else EXIT_FAIL
 
 
 def build_parser() -> argparse.ArgumentParser:

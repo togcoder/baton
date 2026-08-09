@@ -10,6 +10,12 @@ from .end import EndReport
 from .session import Briefing, Overview
 from .workspace import HANDOFF, STATE
 
+try:
+    from .init import InitResult
+    from .adr import AdrResult
+except ImportError:
+    pass
+
 WIDTH = 68
 
 # Việc bắt buộc khi mở phiên — phải khớp với "Nghi thức MỞ phiên" trong CLAUDE.md.
@@ -127,3 +133,20 @@ def render_end_report(report: EndReport) -> str:
         lines.append(f"Còn {remaining} việc chưa xong. Làm xong rồi chạy lại lệnh này.")
 
     return "\n".join(lines)
+
+
+def render_init_result(result: 'InitResult') -> str:
+    if not result.success:
+        return render_error(result.error)
+    lines = [
+        render_success(f"Đã khởi tạo xong tại {result.path}"),
+        "Bạn có thể sửa lại docs/CHARTER.md cho phù hợp với dự án của mình.",
+        "Chạy `python -m baton status` để xem trạng thái hiện tại."
+    ]
+    return "\n".join(lines)
+
+
+def render_adr_result(result: 'AdrResult') -> str:
+    if not result.success:
+        return render_error(result.error)
+    return render_success(f"Đã tạo {result.path}")
