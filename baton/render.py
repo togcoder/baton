@@ -1,0 +1,93 @@
+"""Biến dữ liệu phiên thành chữ tiếng Việt cho người và model đọc.
+
+Module này không đọc file và không quyết định gì — nó chỉ định dạng.
+Nhờ vậy test không cần giả lập màn hình.
+"""
+
+from __future__ import annotations
+
+from .session import Briefing, Overview
+from .workspace import STATE, HANDOFF
+
+WIDTH = 68
+
+# Việc bắt buộc khi mở phiên — phải khớp với "Nghi thức MỞ phiên" trong CLAUDE.md.
+OPENING_CHECKLIST = (
+    "Chạy `python -m pytest -q` — phải xanh trước khi làm việc mới",
+    "Tóm tắt trong 3 câu: dự án là gì / đang ở đâu / phiên này làm gì",
+    "Chờ chủ dự án xác nhận rồi mới bắt đầu",
+)
+
+
+def _rule(title: str = "") -> str:
+    if not title:
+        return "─" * WIDTH
+    padding = WIDTH - len(title) - 6
+    return f"──── {title} " + "─" * max(padding, 0)
+
+
+def _field(label: str, value: str) -> str:
+    return f"  {label:<16} {value}"
+
+
+def render_overview(overview: Overview) -> str:
+    lines = [f"Baton · {overview.root}", ""]
+
+    if overview.last is not None:
+        lines.append(_field("Phiên gần nhất", f"{overview.last.label} ({overview.last.date})"))
+    else:
+        lines.append(_field("Phiên gần nhất", "chưa có phiên nào"))
+
+    lines.append(_field("Phiên tiếp theo", f"s{overview.next_number:02d}"))
+    lines.append(_field("Nhật ký", f"{overview.session_count} phiên đã ghi"))
+    lines.append(_field("Quyết định", f"{overview.decision_count} ADR"))
+    lines.append("")
+
+    if overview.is_healthy:
+        lines.append(_field("Tài liệu", "đủ"))
+    else:
+        lines.append(_field("Tài liệu", f"THIẾU {len(overview.missing)} file"))
+        for relative, description in overview.missing:
+            lines.append(f"    ✗ {relative} — {description}")
+
+    return "\n".join(lines)
+
+
+def render_briefing(briefing: Briefing) -> str:
+    number = briefing.overview.next_number
+    lines = [
+        _rule(f"MỞ PHIÊN s{number:02d}"),
+        "",
+        "Đọc hết phần dưới đây trước khi làm bất cứ việc gì.",
+        "",
+        _rule(f"TRẠNG THÁI HIỆN TẠI · {STATE}"),
+        "",
+        briefing.state,
+        "",
+        _rule(f"BÀN GIAO TỪ PHIÊN TRƯỚC · {HANDOFF}"),
+        "",
+        briefing.handoff,
+        "",
+        _rule("VIỆC BẮT BUỘC TRƯỚC KHI BẮT ĐẦU"),
+        "",
+    ]
+    lines.extend(f"  [ ] {item}" for item in OPENING_CHECKLIST)
+    lines.append("")
+    lines.append(_rule())
+    return "\n".join(lines)
+
+
+def render_workspace_not_found(searched_from) -> str:
+    return (
+        f"Không tìm thấy dự án Baton nào từ '{searched_from}' trở lên.\n"
+        f"Dấu hiệu nhận biết một dự án Baton là file 'docs/CHARTER.md'.\n"
+        f"Hãy chuyển vào thư mục dự án rồi chạy lại."
+    )
+
+
+def render_missing_docs(overview: Overview) -> str:
+    lines = ["Thiếu tài liệu bắt buộc, chưa mở phiên được:", ""]
+    lines.extend(f"  ✗ {relative} — {description}" for relative, description in overview.missing)
+    lines.append("")
+    lines.append("Tạo đủ các file trên rồi chạy lại.")
+    return "\n".join(lines)

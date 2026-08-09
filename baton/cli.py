@@ -1,0 +1,83 @@
+"""Điểm vào dòng lệnh.
+
+Chỉ điều phối: phân tích tham số, gọi module nghiệp vụ, in kết quả.
+Không chứa logic — xem `docs/ARCHITECTURE.md`.
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+
+from . import __version__
+from .render import (
+    render_briefing,
+    render_missing_docs,
+    render_overview,
+    render_workspace_not_found,
+)
+from .session import briefing, overview
+from .workspace import Workspace, WorkspaceNotFound
+
+EXIT_OK = 0
+EXIT_FAIL = 1
+
+
+def _force_utf8_output() -> None:
+    """Windows không mặc định UTF-8 khi output bị chuyển hướng, làm hỏng dấu tiếng Việt."""
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is None:
+            continue
+        try:
+            reconfigure(encoding="utf-8", errors="replace")
+        except (ValueError, OSError):  # luồng đã bị thay thế (ví dụ khi chạy test)
+            pass
+
+
+def cmd_status(_args: argparse.Namespace) -> int:
+    """Dự án đang ở đâu."""
+    workspace = Workspace.discover()
+    snapshot = overview(workspace)
+    print(render_overview(snapshot))
+    if not snapshot.is_healthy:
+        return EXIT_FAIL
+    print()
+    print("Chạy `python -m baton start` để mở phiên mới.")
+    return EXIT_OK
+
+
+def cmd_start(_args: argparse.Namespace) -> int:
+    """In toàn bộ bối cảnh cần thiết để mở một phiên làm việc mới."""
+    workspace = Workspace.discover()
+    snapshot = overview(workspace)
+    if not snapshot.is_healthy:
+        print(render_missing_docs(snapshot), file=sys.stderr)
+        return EXIT_FAIL
+    print(render_briefing(briefing(workspace)))
+    return EXIT_OK
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="baton",
+        description="Giữ trí nhớ chung cho một dự án được xây bởi nhiều model AI luân phiên.",
+    )
+    parser.add_argument("--version", action="version", version=f"baton {__version__}")
+    # Không có lệnh nào thì coi như `status` — người mới gõ `baton` là thấy ngay tình hình.
+    parser.set_defaults(handler=cmd_status)
+
+    commands = parser.add_subparsers(title="lệnh", metavar="")
+    commands.add_parser("status", help="dự án đang ở đâu").set_defaults(handler=cmd_status)
+    commands.add_parser("start", help="in bối cảnh mở phiên mới").set_defaults(handler=cmd_start)
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    _force_utf8_output()
+    args = build_parser().parse_args(argv)
+    try:
+        return args.handler(args)
+    except WorkspaceNotFound as error:
+        print(render_workspace_not_found(error.searched_from), file=sys.stderr)
+        return EXIT_FAIL
