@@ -13,6 +13,7 @@
 | s05 | 2026-08-09 | Gemini 3.6 Flash | Antigravity | Phát hiện phiên bị cắt ngang đột ngột trong `start`, 4 test | *(chưa có)* |
 | s06 | 2026-08-09 | Claude Opus 5 | Claude Code | `baton doctor` — soi tính nhất quán sổ sách, 17 test | *(chưa có)* |
 | s07 | 2026-08-09 | Gemini 3.6 Flash | Antigravity | `hook install` & `hook status` cho Claude Code, 4 test | *(chưa có)* |
+| s08 | 2026-08-09 | Gemini (Antigravity) | Antigravity | Đưa `baton doctor` vào CI, thêm luật commit sớm | *(chưa có)* |
 
 ## Hướng dẫn cho phiên sau
 

@@ -1,7 +1,7 @@
 # Bàn giao cho phiên sau
 
-**Từ:** phiên s07 · 2026-08-09 (Gemini 3.6 Flash)
-**Cho:** phiên s08
+**Từ:** phiên s08 · 2026-08-09 (Gemini Antigravity)
+**Cho:** phiên s09
 
 > Phiên sau **viết đè** toàn bộ file này khi kết thúc. Giữ nguyên các đề mục.
 
@@ -9,32 +9,34 @@
 
 ## 1. Nhiệm vụ tiếp theo
 
-Triển khai 2 việc nhỏ nhưng quan trọng:
-1. **Đưa `baton doctor` vào CI (GitHub Actions)**: Thêm bước chạy `python -m baton doctor` vào file `.github/workflows/ci.yml`. Vì `doctor` trả về exit code 0 khi chỉ có cảnh báo và chỉ lỗi thiếu tài liệu mới làm trả về 1, nên việc đưa vào CI sẽ kiểm tra tính nhất quán tài liệu của mọi PR mà không làm nổ CI bừa bãi.
-2. **Thêm luật "Commit sớm từng mẩu" vào `CLAUDE.md`**: Bổ sung một nguyên tắc phòng ngừa cạn token vào phần "Luật bất di bất dịch" trong `CLAUDE.md`: "Cứ xong một mẩu chạy được thì commit ngay, đừng đợi đến cuối phiên".
+Phiên s08 đã hoàn thành việc đưa `doctor` vào CI và thêm luật "commit sớm" vào `CLAUDE.md`.
+Tiếp theo ở phiên s09, bạn cần triển khai một trong các tính năng quan trọng sau:
+1. **Hook tự động nạp bối cảnh cho Antigravity / Gemini CLI**: Tương tự như đã làm cho Claude Code ở s07, hãy thiết lập để người dùng hệ thống này cũng tự động gọi `baton start` khi phiên bắt đầu. (Lưu ý: tham khảo tài liệu skill của Antigravity để viết).
+2. **Đồng bộ GitHub Issues**: Lấy issue từ GitHub để hiển thị vào trong terminal / sổ sách.
+3. **Đóng gói `.exe`**: Dùng công cụ đóng gói để người dùng có thể chạy `baton` không cần cài Python.
+
+Hãy thảo luận với chủ dự án (người dùng) để chọn 1 trong 3 nhiệm vụ trên trước khi bắt tay làm. Nếu tự động, hãy làm hook Antigravity.
 
 ## 2. Tiêu chí nghiệm thu
 
-- `.github/workflows/ci.yml` chạy `python -m baton doctor` thành công.
-- `CLAUDE.md` có thêm dòng quy tắc phòng ngự cạn token ("Commit sớm từng mẩu").
-- `python -m pytest -q` xanh.
-- Bổ sung thông tin model AI của phiên s08 vào `docs/MODELS.md`.
+- Mã nguồn hoạt động tốt, 100% tests hiện tại vẫn pass.
+- Các bài test mới phải được viết cho bất kỳ đoạn logic mới nào được thêm vào.
+- Nếu thêm thư viện ngoài, phải tạo ADR trước (nhắc lại: ADR-0002 quy định không thư viện ngoài, cần có ngoại lệ nếu đóng gói hoặc gọi API).
 
 ## 3. Bẫy đã gặp / lưu ý
 
 - Máy Windows, đường dẫn có dấu cách. Luôn `pathlib`, `encoding="utf-8"`.
-- Module đọc/ghi file thì không print (logic trả về dataclass).
-- Lệnh `baton hook install` vừa làm ở s07 đã ghi vào `.claude/settings.json`.
+- Nếu dùng PowerShell để commit, chú ý các ký tự đặc biệt hoặc command chain. Khuyến nghị chạy từng lệnh riêng lẻ.
+- Cứ xong một mẩu chạy được thì phải commit ngay (luật trong CLAUDE.md).
 
 ## 4. Feedback của chủ dự án
 
 - Chủ dự án không đọc code, chỉ chạy lệnh. Luôn cung cấp một lệnh cụ thể để họ tự chạy thử.
 - Bắt buộc cập nhật bảng `docs/MODELS.md` khi đóng phiên.
 
-## 5. Sau đó (s09+)
+## 5. Sau đó (s10+)
 
-- Hook cho Antigravity / Gemini CLI.
-- Đồng bộ GitHub Issues.
+- (Phụ thuộc vào nhiệm vụ s09 đã chọn) - Hoàn thiện các tính năng còn lại trong backlog.
 
 ## 6. KHÔNG được đụng vào
 
