@@ -241,3 +241,31 @@ def render_interrupted_warning(info) -> str:
     lines.append("")
     return "\n".join(lines)
 
+
+def render_hook_install_result(result) -> str:
+    if not result.success:
+        return render_error(result.error)
+    if result.already_installed:
+        return render_success(f"{result.message} (không thay đổi)")
+    return render_success(result.message)
+
+
+def render_hook_status_result(result) -> str:
+    lines = [_rule("TRẠNG THÁI HOOK CLAUDE CODE"), ""]
+    lines.append(_field("Cấu hình", str(result.target_path)))
+    if result.is_installed:
+        lines.append(_field("Trạng thái", "ĐÃ CÀI ĐẶT ✓"))
+    else:
+        lines.append(_field("Trạng thái", "CHƯA CÀI ĐẶT ✗"))
+
+    if result.commands:
+        lines.append("")
+        lines.append("Các lệnh SessionStart đang có:")
+        for cmd in result.commands:
+            lines.append(f"    - {cmd}")
+    lines.append("")
+    if not result.is_installed:
+        lines.append("Chạy `python -m baton hook install` để cài đặt tự động.")
+    return "\n".join(lines)
+
+

@@ -13,6 +13,7 @@ from . import __version__
 from .adr import create_adr
 from .doctor import run_doctor
 from .end import run_end_checks
+from .hook import check_hook_status, install_hook
 from .init import run_init
 from .interrupted import check_interrupted
 from .pause import clear_pause, read_pause, run_pause
@@ -28,6 +29,8 @@ from .render import (
     render_pause_result,
     render_pause_warning,
     render_interrupted_warning,
+    render_hook_install_result,
+    render_hook_status_result,
 )
 from .session import briefing, next_session_number, overview
 from .workspace import Workspace, WorkspaceNotFound
@@ -137,6 +140,22 @@ def cmd_doctor(_args: argparse.Namespace) -> int:
     return EXIT_FAIL if report.failures else EXIT_OK
 
 
+def cmd_hook_install(_args: argparse.Namespace) -> int:
+    """Cài đặt hook SessionStart cho Claude Code."""
+    workspace = Workspace.discover()
+    result = install_hook(workspace)
+    print(render_hook_install_result(result))
+    return EXIT_OK if result.success else EXIT_FAIL
+
+
+def cmd_hook_status(_args: argparse.Namespace) -> int:
+    """Kiểm tra trạng thái hook SessionStart."""
+    workspace = Workspace.discover()
+    result = check_hook_status(workspace)
+    print(render_hook_status_result(result))
+    return EXIT_OK
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="baton",
@@ -167,6 +186,13 @@ def build_parser() -> argparse.ArgumentParser:
     adr_new = adr_subs.add_parser("new", help="tạo quyết định mới")
     adr_new.add_argument("title", help="tiêu đề quyết định")
     adr_new.set_defaults(handler=cmd_adr_new)
+
+    hook_parser = commands.add_parser("hook", help="quản lý hook nạp bối cảnh tự động")
+    hook_subs = hook_parser.add_subparsers(title="lệnh con", metavar="")
+    hook_install = hook_subs.add_parser("install", help="cài đặt hook SessionStart")
+    hook_install.set_defaults(handler=cmd_hook_install)
+    hook_status = hook_subs.add_parser("status", help="kiểm tra trạng thái hook")
+    hook_status.set_defaults(handler=cmd_hook_status)
     
     return parser
 
