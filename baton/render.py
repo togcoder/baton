@@ -6,6 +6,10 @@ Nhờ vậy test không cần giả lập màn hình.
 
 from __future__ import annotations
 
+from .doctor import FAIL as doctor_fail
+from .doctor import OK as doctor_ok
+from .doctor import WARN as doctor_warn
+from .doctor import DoctorReport
 from .end import EndReport
 from .session import Briefing, Overview
 from .workspace import HANDOFF, STATE
@@ -17,6 +21,9 @@ except ImportError:
     pass
 
 WIDTH = 68
+
+# Ký hiệu mức độ trong báo cáo của `baton doctor`.
+DOCTOR_SYMBOLS = {doctor_ok: "✓", doctor_warn: "!", doctor_fail: "✗"}
 
 # Việc bắt buộc khi mở phiên — phải khớp với "Nghi thức MỞ phiên" trong CLAUDE.md.
 OPENING_CHECKLIST = (
@@ -184,6 +191,32 @@ def render_pause_warning(info) -> str:
     lines.append("")
     lines.append("Hãy tiếp tục từ chỗ phiên trước dừng lại, hoặc chạy `baton end` để đóng hẳn.")
     lines.append("")
+    return "\n".join(lines)
+
+
+def render_doctor_report(report: DoctorReport) -> str:
+    """Báo cáo sức khoẻ: một dòng mỗi mục, kèm cách khắc phục khi có vấn đề."""
+    lines = [_rule("KHÁM SỔ SÁCH"), ""]
+
+    for finding in report.findings:
+        lines.append(f"  [{DOCTOR_SYMBOLS[finding.level]}] {finding.name}")
+        if finding.level != doctor_ok and finding.detail:
+            lines.append(f"      {finding.detail}")
+
+    lines.append("")
+
+    if report.is_clean:
+        lines.append("Sổ sách nhất quán, không có gì phải sửa.")
+    else:
+        phan = []
+        if report.failures:
+            phan.append(f"{len(report.failures)} lỗi")
+        if report.warnings:
+            phan.append(f"{len(report.warnings)} cảnh báo")
+        lines.append(f"Phát hiện {' và '.join(phan)}.")
+        if not report.failures:
+            lines.append("Cảnh báo không chặn việc gì, nhưng để lâu thì sổ sách sẽ lệch hẳn.")
+
     return "\n".join(lines)
 
 

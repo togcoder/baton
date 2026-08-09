@@ -11,12 +11,14 @@ import sys
 
 from . import __version__
 from .adr import create_adr
+from .doctor import run_doctor
 from .end import run_end_checks
 from .init import run_init
 from .interrupted import check_interrupted
 from .pause import clear_pause, read_pause, run_pause
 from .render import (
     render_briefing,
+    render_doctor_report,
     render_end_report,
     render_missing_docs,
     render_overview,
@@ -123,6 +125,18 @@ def cmd_pause(args: argparse.Namespace) -> int:
     return EXIT_OK if result.success else EXIT_FAIL
 
 
+def cmd_doctor(_args: argparse.Namespace) -> int:
+    """Soi tính nhất quán của sổ sách. Chỉ báo, không chặn ai cả.
+
+    Cảnh báo không làm lệnh thất bại — chỉ lỗi thật (thiếu tài liệu bắt buộc) mới
+    trả mã lỗi, để `doctor` bỏ vào CI được mà không kêu ầm ĩ.
+    """
+    workspace = Workspace.discover()
+    report = run_doctor(workspace)
+    print(render_doctor_report(report))
+    return EXIT_FAIL if report.failures else EXIT_OK
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="baton",
@@ -137,6 +151,9 @@ def build_parser() -> argparse.ArgumentParser:
     commands.add_parser("start", help="in bối cảnh mở phiên mới").set_defaults(handler=cmd_start)
     commands.add_parser("end", help="đóng phiên làm việc").set_defaults(handler=cmd_end)
     commands.add_parser("init", help="khởi tạo dự án Baton mới").set_defaults(handler=cmd_init)
+    commands.add_parser("doctor", help="soi tính nhất quán của sổ sách").set_defaults(
+        handler=cmd_doctor
+    )
 
     pause_parser = commands.add_parser("pause", help="tạm dừng phiên (khi cạn token)")
     pause_parser.add_argument("--step", required=True, help="đang ở bước nào")
