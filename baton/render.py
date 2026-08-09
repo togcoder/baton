@@ -269,3 +269,33 @@ def render_hook_status_result(result) -> str:
     return "\n".join(lines)
 
 
+def render_issue_sync_result(result) -> str:
+    if not result.success:
+        return render_error(f"Đồng bộ GitHub Issues thất bại: {result.error_message}")
+    return render_success(
+        f"Đã đồng bộ {result.issue_count} issue từ repository '{result.nwo}' vào docs/ISSUES.md."
+    )
+
+
+def render_issue_list(nwo: str, issues: list) -> str:
+    if not nwo and not issues:
+        return (
+            "Chưa có dữ liệu issue local nào.\n"
+            "Chạy `python -m baton issue sync` để đồng bộ issue từ GitHub về."
+        )
+
+    lines = [_rule(f"GITHUB ISSUES · {nwo or 'Local'}"), ""]
+    if not issues:
+        lines.append("Hiện không có open issue nào.")
+        return "\n".join(lines)
+
+    lines.append(f"Tổng số open issues: {len(issues)}")
+    lines.append("")
+    for issue in issues:
+        lines.append(f"  #{issue.number:<5} {issue.title}")
+        lines.append(f"          bởi @{issue.author} ({issue.created_at}) — {issue.html_url}")
+    lines.append("")
+    return "\n".join(lines)
+
+
+

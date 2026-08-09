@@ -16,6 +16,7 @@ ARCHITECTURE = "docs/ARCHITECTURE.md"
 STATE = "docs/STATE.md"
 HANDOFF = "docs/HANDOFF.md"
 BACKLOG = "docs/BACKLOG.md"
+ISSUES = "docs/ISSUES.md"
 
 DECISIONS_DIR = "docs/decisions"
 JOURNAL_DIR = "docs/journal"

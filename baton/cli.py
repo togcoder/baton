@@ -31,7 +31,10 @@ from .render import (
     render_interrupted_warning,
     render_hook_install_result,
     render_hook_status_result,
+    render_issue_sync_result,
+    render_issue_list,
 )
+from .issue import sync_issues, read_local_issues
 from .session import briefing, next_session_number, overview
 from .workspace import Workspace, WorkspaceNotFound
 
@@ -156,6 +159,22 @@ def cmd_hook_status(_args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def cmd_issue_sync(_args: argparse.Namespace) -> int:
+    """Đồng bộ GitHub issues về file docs/ISSUES.md."""
+    workspace = Workspace.discover()
+    result = sync_issues(workspace)
+    print(render_issue_sync_result(result))
+    return EXIT_OK if result.success else EXIT_FAIL
+
+
+def cmd_issue_list(_args: argparse.Namespace) -> int:
+    """Xem danh sách GitHub issues đã đồng bộ."""
+    workspace = Workspace.discover()
+    nwo, issues = read_local_issues(workspace)
+    print(render_issue_list(nwo, issues))
+    return EXIT_OK
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="baton",
@@ -193,7 +212,15 @@ def build_parser() -> argparse.ArgumentParser:
     hook_install.set_defaults(handler=cmd_hook_install)
     hook_status = hook_subs.add_parser("status", help="kiểm tra trạng thái hook")
     hook_status.set_defaults(handler=cmd_hook_status)
-    
+
+    issue_parser = commands.add_parser("issue", help="quản lý GitHub Issues")
+    issue_subs = issue_parser.add_subparsers(title="lệnh con", metavar="")
+    issue_sync = issue_subs.add_parser("sync", help="đồng bộ issues từ GitHub về docs/ISSUES.md")
+    issue_sync.set_defaults(handler=cmd_issue_sync)
+    issue_list = issue_subs.add_parser("list", help="xem danh sách issues đã đồng bộ")
+    issue_list.set_defaults(handler=cmd_issue_list)
+    issue_parser.set_defaults(handler=cmd_issue_list)
+
     return parser
 
 
