@@ -30,6 +30,9 @@ param(
     [switch]$Status
 )
 
+# Report errors and exit with a code; don't let a caller's 'Stop' turn them into exceptions.
+$ErrorActionPreference = 'Continue'
+
 # .relay/RUNNING holds "<pid>|leg N/M|<time>" of the relay loop working in a folder.
 function Get-RelayPid($relayDir) {
     $file = Join-Path $relayDir 'RUNNING'
