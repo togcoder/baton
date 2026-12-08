@@ -14,6 +14,7 @@ from it. No supervisor needed.
                                     # (for agents: waiting/polling costs requests)
   relay "task text" -Worktree       # work in a new git worktree + branch, so
                                     # other agents can keep using this folder
+  relay -Status                     # is a relay really running here? + HANDOFF head
 
 Ends when HANDOFF.md starts with "STATUS: DONE" (exit 0), with
 "STATUS: BLOCKED: <question>" (exit 2: replace that line with your answer,
@@ -25,8 +26,30 @@ param(
     [ValidateSet('medium', 'high', 'xhigh', 'max')] [string]$Effort = 'high',
     [int]$MaxLegs = 30,
     [switch]$Window,
-    [switch]$Worktree
+    [switch]$Worktree,
+    [switch]$Status
 )
+
+# .relay/RUNNING holds "<pid>|leg N/M|<time>" of the relay loop working in a folder.
+function Get-RelayPid($relayDir) {
+    $file = Join-Path $relayDir 'RUNNING'
+    if (-not (Test-Path $file)) { return $null }
+    $id = 0
+    if (-not [int]::TryParse(((Get-Content $file -Raw) -split '\|')[0], [ref]$id)) { return $null }
+    # ponytail: a recycled pid that is another powershell reads as running; check the command line if that ever bites.
+    $p = Get-Process -Id $id -ErrorAction SilentlyContinue
+    if ($p -and $p.ProcessName -eq 'powershell') { $id } else { $null }
+}
+
+if ($Status) {
+    $here = Join-Path (Get-Location).Path '.relay'
+    $id = Get-RelayPid $here
+    if ($id) { Write-Host "relay: RUNNING (pid $id, $(((Get-Content (Join-Path $here 'RUNNING') -Raw).Trim() -split '\|')[1..2] -join ', '))" }
+    else { Write-Host 'relay: NOT running in this folder' }
+    $h = Join-Path $here 'HANDOFF.md'
+    if (Test-Path $h) { Get-Content $h -TotalCount 10 -Encoding UTF8 } else { Write-Host '(no .relay/HANDOFF.md yet)' }
+    exit 0
+}
 
 # Apps started before the key was saved don't have it in their environment yet.
 if (-not $env:XINGCHI_API_KEY) { $env:XINGCHI_API_KEY = [Environment]::GetEnvironmentVariable('XINGCHI_API_KEY', 'User') }
@@ -51,6 +74,14 @@ if ($Worktree) {
 $dir = Join-Path $work '.relay'
 $taskFile = Join-Path $dir 'TASK.md'
 $handoff = Join-Path $dir 'HANDOFF.md'
+$running = Join-Path $dir 'RUNNING'
+
+# One writer per folder: a second relay here would overwrite TASK.md / HANDOFF.md.
+$other = Get-RelayPid $dir
+if ($other -and $other -ne $PID) {
+    Write-Error "A relay is already running in $work (pid $other). Use -Worktree for a parallel task, or relay -Status."
+    exit 1
+}
 New-Item -ItemType Directory -Force $dir | Out-Null
 
 # Keep .relay/ out of git without touching the repo's .gitignore.
@@ -69,9 +100,22 @@ if ($Task) {
 
 if ($Window) {
     # Task is already in .relay/TASK.md, so the new window just continues it.
-    Start-Process powershell -WorkingDirectory $work -ArgumentList @(
-        '-NoExit', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSCommandPath`"", '-Effort', $Effort, '-MaxLegs', $MaxLegs)
-    Write-Host "relay: started in a new window. Progress: $handoff"
+    # Launch through WMI, not as a child of this shell: agent apps (Antigravity,
+    # Codex) run each command in a job object and kill its whole process tree
+    # when the command ends, which used to take the relay window with it.
+    $cmd = "powershell -NoExit -ExecutionPolicy Bypass -File `"$PSCommandPath`" -Effort $Effort -MaxLegs $MaxLegs"
+    $r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -ErrorAction SilentlyContinue `
+        -Arguments @{ CommandLine = $cmd; CurrentDirectory = $work }
+    if ($r -and $r.ReturnValue -eq 0) { $id = $r.ProcessId } else {
+        Write-Warning 'WMI launch failed; using Start-Process, so the window may close when this shell does.'
+        $id = (Start-Process powershell -WorkingDirectory $work -PassThru -ArgumentList @(
+            '-NoExit', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSCommandPath`"", '-Effort', $Effort, '-MaxLegs', $MaxLegs)).Id
+    }
+    # Say "running" only once the new window has really entered its loop.
+    for ($i = 0; $i -lt 30 -and (Get-RelayPid $dir) -ne $id; $i++) { Start-Sleep 1 }
+    if ((Get-RelayPid $dir) -ne $id) { Write-Error "The relay window (pid $id) did not start. Run relay without -Window to see why."; exit 1 }
+    Write-Host "relay: RUNNING in its own window (pid $id), folder $work"
+    Write-Host 'Check it later with: relay -Status   (run in that folder)'
     exit 0
 }
 
@@ -93,6 +137,8 @@ The TASK is the file .relay/TASK.md (UTF-8). Read it first.
 function Read-Handoff { if (Test-Path $handoff) { Get-Content $handoff -Raw -Encoding UTF8 } else { '' } }
 
 $stall = 0
+"$PID|starting|$(Get-Date -Format s)" | Set-Content $running
+try {
 for ($leg = 1; $leg -le $MaxLegs; $leg++) {
     $before = Read-Handoff
     $first = ($before -split "`r?`n")[0].TrimStart([char]0xFEFF)
@@ -104,6 +150,7 @@ for ($leg = 1; $leg -le $MaxLegs; $leg++) {
     }
 
     Write-Host "`n===== relay leg $leg / $MaxLegs =====" -ForegroundColor Cyan
+    "$PID|leg $leg/$MaxLegs|since $(Get-Date -Format s)" | Set-Content $running
     $protocol | codex exec --skip-git-repo-check -C $work `
         -c model_provider=xingchi `
         -c model_providers.xingchi.name=Xingchi `
@@ -120,3 +167,4 @@ for ($leg = 1; $leg -le $MaxLegs; $leg++) {
     } else { $stall = 0 }
 }
 Write-Host "relay: reached MaxLegs=$MaxLegs without STATUS: DONE"; exit 1
+} finally { Remove-Item $running -ErrorAction SilentlyContinue }   # also runs on exit

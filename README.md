@@ -61,6 +61,7 @@ relay "Sửa hết lỗi test trong repo này, chạy lại test, commit." -Wind
 | `relay "việc" -Worktree` | Làm trong một bản sao riêng (git worktree + nhánh mới) cạnh repo |
 | `relay .\viec.md` | Lấy mô tả việc từ file |
 | `relay` | Chạy tiếp việc đang dở trong thư mục này |
+| `relay -Status` | Relay ở thư mục này có **thật sự** đang chạy không, đang ở leg mấy, kèm đầu `HANDOFF.md` |
 | `-Effort xhigh` | Mức suy nghĩ: `medium`, `high` (mặc định), `xhigh`, `max` |
 
 ## Nó chạy thế nào
@@ -75,7 +76,16 @@ relay "Sửa hết lỗi test trong repo này, chạy lại test, commit." -Wind
    thành câu trả lời rồi gõ `relay`.
 6. Hai leg liền không tiến triển gì thì relay tự dừng, để khỏi đốt request vô ích.
 
-Xem tiến độ bất cứ lúc nào: mở `.relay\HANDOFF.md`.
+Xem tiến độ bất cứ lúc nào: `relay -Status` trong thư mục đó, hoặc mở `.relay\HANDOFF.md`.
+
+### Vì sao `-Window` khởi chạy qua WMI
+
+Antigravity và Codex chạy mỗi lệnh của agent trong một *job object*. Lệnh kết
+thúc là cả cây tiến trình của nó bị giết, kể cả cửa sổ con mở bằng
+`Start-Process`. Vì vậy relay mở cửa sổ qua WMI (`Win32_Process.Create`): cửa sổ
+đó không thuộc job của agent nên sống tiếp. Relay chỉ báo `RUNNING` sau khi cửa sổ
+mới đã thật sự vào vòng lặp, và ghi pid vào `.relay\RUNNING` để `-Status` kiểm
+được. Relay thứ hai trong cùng thư mục sẽ bị từ chối.
 
 ## Nhiều agent cùng lúc
 
@@ -89,7 +99,8 @@ Xem tiến độ bất cứ lúc nào: mở `.relay\HANDOFF.md`.
 
 ## Relay để lại gì
 
-- Thư mục `.relay\` (2 file nhỏ) trong thư mục làm việc. Nó tự được loại khỏi git
+- Thư mục `.relay\` trong thư mục làm việc: `TASK.md`, `HANDOFF.md`, và `RUNNING`
+  trong lúc relay chạy. Nó tự được loại khỏi git
   qua `.git\info\exclude`, không đụng `.gitignore` của bạn.
 - Codex tự lưu nhật ký mỗi phiên vào `~\.codex\sessions`, khoảng 0,6 MB cho một
   phiên dùng hết 100 request.

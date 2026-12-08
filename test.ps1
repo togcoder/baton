@@ -15,6 +15,7 @@ function Check($name, $ok) {
 function codex {
     $global:legs++
     $dir = $args[[array]::IndexOf($args, '-C') + 1]
+    $global:sawRunning = Get-Content (Join-Path $dir '.relay\RUNNING') -ErrorAction SilentlyContinue
     $text = $global:plan[$global:legs - 1]
     if ($text) { [IO.File]::WriteAllText((Join-Path $dir '.relay\HANDOFF.md'), $text) }
 }
@@ -36,6 +37,17 @@ try {
     Check 'two legs, then DONE exits 0' ($code -eq 0 -and $global:legs -eq 2)
     Check 'Vietnamese task saved intact as UTF-8' ([IO.File]::ReadAllText("$tmp\.relay\TASK.md") -eq $vi)
     Check '.relay/ stays out of git' (-not (git status --porcelain))
+    Check 'RUNNING names the pid and leg during a leg' ($global:sawRunning -like "$PID|leg 2/*")
+    Check 'RUNNING is removed when relay ends' (-not (Test-Path "$tmp\.relay\RUNNING"))
+    Check '-Status says NOT running after the end' ((& $relay -Status 6>&1 | Out-String) -match 'NOT running')
+
+    # Another live relay in this folder: refuse to start, keep its task.
+    $busy = Start-Process powershell -ArgumentList '-NoProfile', '-Command', 'Start-Sleep 60' -WindowStyle Hidden -PassThru
+    "$($busy.Id)|leg 3/30|now" | Set-Content "$tmp\.relay\RUNNING"
+    Check '-Status says RUNNING for a live relay' ((& $relay -Status 6>&1 | Out-String) -match "RUNNING \(pid $($busy.Id)")
+    $code = Invoke-Relay @('STATUS: DONE') @{ Task = 'second task' }
+    Check 'second relay in the same folder is refused' ($code -eq 1 -and $global:legs -eq 0 -and [IO.File]::ReadAllText("$tmp\.relay\TASK.md") -eq $vi)
+    Stop-Process -Id $busy.Id -Force; Remove-Item "$tmp\.relay\RUNNING"
 
     [IO.File]::WriteAllText("$tmp\.relay\HANDOFF.md", 'STATUS: IN PROGRESS')
     $code = Invoke-Relay @('STATUS: DONE') @{}
