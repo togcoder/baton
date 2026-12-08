@@ -86,7 +86,7 @@ function Show-Report($d) {
         Write-Host "commits since $($base.Substring(0, 7)):"
         git -C $w log --oneline "$base..HEAD"
         Write-Host 'changed since then (committed + uncommitted):'
-        git -C $w diff --stat $base | Select-Object -Last 20
+        git -C $w diff --stat $base 2>$null | Select-Object -Last 20   # 2>$null: CRLF warnings
     }
     Write-Host '--- .relay/HANDOFF.md ---'
     $h = Join-Path $d 'HANDOFF.md'
