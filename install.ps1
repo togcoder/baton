@@ -32,13 +32,13 @@ Write-Host 'Key saved in the user variable XINGCHI_API_KEY.'
 
 # 3. The rule block, for each agent app that exists on this machine.
 $rule = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'relay-rule.md'), $utf8)
-$head = ($rule -split "`r?`n")[0]
 foreach ($f in '.codex\AGENTS.md', '.gemini\GEMINI.md', '.dsh\AGENTS.md', '.config\opencode\AGENTS.md', '.claude\CLAUDE.md') {
     $p = Join-Path $HOME $f
     if (-not (Test-Path (Split-Path $p))) { continue }
     $old = if (Test-Path $p) { [IO.File]::ReadAllText($p, $utf8) } else { '' }
-    $i = $old.IndexOf($head)
-    if ($i -ge 0) { $old = $old.Substring(0, $i) }     # our block is always last: replace it
+    # Our block is always last and its heading starts "## Xingchi" (older versions too): replace it.
+    $m = [regex]::Match($old, '(?m)^## Xingchi')
+    if ($m.Success) { $old = $old.Substring(0, $m.Index) }
     $new = if ($old.Trim()) { $old.TrimEnd() + "`n`n" + $rule } else { $rule }
     [IO.File]::WriteAllText($p, $new, $utf8)
     Write-Host "Rule written: $p"
@@ -53,4 +53,4 @@ $policy = 'MachinePolicy', 'UserPolicy', 'CurrentUser', 'LocalMachine' |
 if (-not $policy -or $policy -in 'Restricted', 'AllSigned') {
     Write-Warning "PowerShell blocks local scripts here, so 'relay' will not run. Allow them with: Set-ExecutionPolicy -Scope CurrentUser RemoteSigned"
 }
-Write-Host 'Done. Open a new terminal or a new agent chat, then: relay "task" -Window'
+Write-Host 'Done. In a new agent chat, ask it to delegate ("giao cho xingchi ...") when you want a worker.'

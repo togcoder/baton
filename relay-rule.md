@@ -1,23 +1,41 @@
-## Xingchi API (gpt-6.1-sol): long tasks go through `relay`
+## Xingchi workers through `relay`: only when the user asks
 
-Xingchi cuts every session off at about 100 requests (each tool call is one).
-Near the cap it gives no error: it just stops returning tool calls, so the
-agent seems to "lose its tools". Do not babysit sessions or ask the user to
-explain this again. For any job that may need more than ~80 tool calls, from
-the project folder, in PowerShell:
+Do the user's work yourself, however big it is. Never hand it to `relay` on
+your own initiative.
 
-    relay "<complete, self-contained task: goal, constraints, how to verify>" -Window
+If you run on Xingchi (gpt-6.1-sol) yourself: it cuts a session off at about
+100 requests, and near the cap your tool calls just stop, with no error. That
+is the session cap, not lost permissions. Commit as you go, so a new session
+can pick up from git.
 
-`relay` runs fresh `codex exec` sessions on Xingchi back to back, in its own
-window. Each leg reads and updates `.relay/HANDOFF.md` and commits
-checkpoints; the loop stops when the first line becomes `STATUS: DONE` or
-`STATUS: BLOCKED: <question>`.
+Use `relay` only when the user explicitly asks to delegate to Xingchi or a
+smaller model ("giao cho xingchi", "dùng relay", "để model nhỏ làm"...). Then
+you are the supervisor and you answer for the result:
 
-- `-Window` returns within seconds, and only after the new window really entered its loop: it prints `relay: RUNNING ... (pid N)`. Anything else means it is NOT running; tell the user so.
-- Always use `-Window`. Do not start relay as a background command in your own terminal: your app kills it when the command, terminal or chat ends.
-- Never tell the user a relay is working, or how far it got, without checking first: run `relay -Status` in the relay's folder (one call; prints RUNNING or NOT running plus the top of HANDOFF.md). Do not poll in a loop, every check is one of your own requests: check when the user asks, or at most every 10 minutes.
-- One writer per folder. If you or another agent will keep editing this folder, or another relay runs here, add `-Worktree`: relay works in a new git worktree and branch next to the repo; merge the branch when it is done.
-- If your prompt says you are a relay leg, never start relay.
-- Continue a stopped run: `relay -Window` (no task), in the folder that holds `.relay/`.
+1. Split the job into sub-tasks of about 50 tool calls each. Write each one
+   self-contained: goal, files, constraints, what done looks like.
+2. Start one with a command that proves it is done (tests, build, a script):
+
+       relay "<sub-task>" -Check "<PowerShell command>" -Window
+
+   It must print `relay: RUNNING ... (pid N)`; anything else means it is NOT
+   running. Add `-Worktree` if you or anyone else will edit this folder
+   meanwhile: one writer per folder.
+3. Wait, in the relay's folder: `relay -Wait -Minutes 9`, with a command
+   timeout above 9 minutes (Claude Code: run it in the background and you are
+   told when it ends). Exit 3 = still running: run it again. 0 = done and the
+   check passed, 2 = blocked (the worker's question is in the report),
+   1 = check failed, stalled or out of legs. Do not poll more often.
+4. Review before you accept. The report gives the result, the check output
+   (relay ran it itself), the commits and diffstat since the sub-task began.
+   Read the real diff (`git diff <base>`) and run the check yourself. The
+   worker's own "done" proves nothing.
+5. Not right: send it back, same folder, with specific feedback:
+   `relay "Fix: <what is wrong, where, what done looks like>" -Check "<cmd>" -Window`.
+   Blocked: answer it yourself if you can, else ask the user.
+6. Tell the user what was done and how you verified it. Never report progress
+   you did not check (`relay -Status` reports without waiting).
+
+- If your prompt says you are a relay worker leg, never run `relay`.
 - Options: `-Effort medium|high|xhigh|max` (default high), `-MaxLegs N` (default 30).
-- gh and git work directly inside relay legs.
+- gh and git work directly inside the worker.

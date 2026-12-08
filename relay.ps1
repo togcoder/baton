@@ -1,41 +1,48 @@
 <#
-relay - run one long task on Xingchi (gpt-6.1-sol) through `codex exec`,
-one fresh Codex session per "leg".
+relay - hand one bounded sub-task to a Xingchi worker (gpt-6.1-sol, through
+`codex exec`) and report back to the supervising agent.
 
 Xingchi cuts every session off at about 100 requests (near the cap it stops
-returning tool calls, with no error). Each leg is a new session, so it gets a
-new budget; the agent keeps .relay/HANDOFF.md current, and the next leg starts
-from it. No supervisor needed.
+returning tool calls, with no error). relay chains fresh sessions ("legs"):
+each leg keeps .relay/HANDOFF.md current and the next one continues from it.
+When the worker ends, relay runs the -Check command itself and leaves a
+report, so the supervisor judges real output, not the worker's own claim.
 
-  relay "task text"                 # run in the project folder
-  relay .\task.md -Effort xhigh     # task from a file
-  relay                             # continue the task already in .relay/
-  relay "task text" -Window         # run in its own window, return at once
-                                    # (for agents: waiting/polling costs requests)
-  relay "task text" -Worktree       # work in a new git worktree + branch, so
-                                    # other agents can keep using this folder
-  relay -Status                     # is a relay really running here? + HANDOFF head
+  relay "sub-task" -Check "python -m pytest -q" -Window   # start a worker, return at once
+  relay -Wait -Minutes 30           # block until the worker ends (or time is up), then report
+  relay -Status                     # report now, without waiting
+  relay "Fix: ..." -Check "..." -Window    # send it back with feedback (new sub-task, same folder)
+  relay "sub-task" -Worktree -Window       # work in a new git worktree + branch next to the repo
+  relay                             # continue the sub-task already in .relay/ (this window)
 
-Ends when HANDOFF.md starts with "STATUS: DONE" (exit 0), with
-"STATUS: BLOCKED: <question>" (exit 2: replace that line with your answer,
-run `relay` again), or after 2 legs that change nothing (exit 1).
+Report: RUNNING / FINISHED: DONE|BLOCKED|STALLED|MAXLEGS, check PASSED/FAILED
+with its output, commits and diffstat since the sub-task began, top of HANDOFF.
+Exit codes of a run and of -Wait: 0 done and check passed, 2 blocked,
+3 still running (-Wait timed out), 1 anything else.
 Needs the XINGCHI_API_KEY environment variable (install.ps1 sets it).
 #>
 param(
     [Parameter(Position = 0)] [string]$Task,
+    [string]$Check,
     [ValidateSet('medium', 'high', 'xhigh', 'max')] [string]$Effort = 'high',
     [int]$MaxLegs = 30,
     [switch]$Window,
     [switch]$Worktree,
-    [switch]$Status
+    [switch]$Status,
+    [switch]$Wait,
+    [double]$Minutes = 30
 )
 
 # Report errors and exit with a code; don't let a caller's 'Stop' turn them into exceptions.
 $ErrorActionPreference = 'Continue'
+$utf8 = New-Object System.Text.UTF8Encoding $false
+try { [Console]::OutputEncoding = $utf8 } catch {}  # show Vietnamese output
 
-# .relay/RUNNING holds "<pid>|leg N/M|<time>" of the relay loop working in a folder.
-function Get-RelayPid($relayDir) {
-    $file = Join-Path $relayDir 'RUNNING'
+# Files in .relay/: TASK.md, HANDOFF.md, RUNNING ("<pid>|leg N/M|<time>" while a
+# loop runs), RESULT (how the last run ended), BASE (commit the sub-task started
+# from), CHECK_CMD (the -Check command), CHECK.txt (its exit code and output).
+function Get-RelayPid($d) {
+    $file = Join-Path $d 'RUNNING'
     if (-not (Test-Path $file)) { return $null }
     $id = 0
     if (-not [int]::TryParse(((Get-Content $file -Raw) -split '\|')[0], [ref]$id)) { return $null }
@@ -43,22 +50,62 @@ function Get-RelayPid($relayDir) {
     $p = Get-Process -Id $id -ErrorAction SilentlyContinue
     if ($p -and $p.ProcessName -eq 'powershell') { $id } else { $null }
 }
+function Read-Text($path) { if (Test-Path $path) { [IO.File]::ReadAllText($path, $utf8).Trim() } else { '' } }
 
-if ($Status) {
+function Get-ExitCode($d) {
+    if (Get-RelayPid $d) { return 3 }
+    $result = Read-Text (Join-Path $d 'RESULT')
+    $check = Read-Text (Join-Path $d 'CHECK.txt')
+    if ($result -like 'DONE*' -and (-not $check -or $check -like 'exit=0*')) { return 0 }
+    if ($result -like 'BLOCKED*') { return 2 }
+    1
+}
+
+function Show-Report($d) {
+    $w = Split-Path $d
+    $id = Get-RelayPid $d
+    $result = Read-Text (Join-Path $d 'RESULT')
+    if ($id) { Write-Host "relay: RUNNING (pid $id, $(((Read-Text (Join-Path $d 'RUNNING')) -split '\|')[1..2] -join ', '))" }
+    elseif ($result) { Write-Host "relay: FINISHED: $result" }
+    else { Write-Host 'relay: NOT running, and no result (never started, or killed)' }
+
+    $cmd = Read-Text (Join-Path $d 'CHECK_CMD')
+    $check = Read-Text (Join-Path $d 'CHECK.txt')
+    if ($check) {
+        $lines = $check -split "`r?`n"
+        if ($lines[0] -eq 'exit=0') { Write-Host "check: PASSED   $cmd" }
+        else {
+            Write-Host "check: FAILED ($($lines[0]))   $cmd"
+            $lines | Select-Object -Skip 1 | Select-Object -Last 25
+        }
+    } elseif ($cmd) { Write-Host "check: not run yet   $cmd" }
+    else { Write-Host 'check: none given' }
+
+    $base = Read-Text (Join-Path $d 'BASE')
+    if ($base) {
+        Write-Host "commits since $($base.Substring(0, 7)):"
+        git -C $w log --oneline "$base..HEAD"
+        Write-Host 'changed since then (committed + uncommitted):'
+        git -C $w diff --stat $base | Select-Object -Last 20
+    }
+    Write-Host '--- .relay/HANDOFF.md ---'
+    $h = Join-Path $d 'HANDOFF.md'
+    if (Test-Path $h) { Get-Content $h -TotalCount 15 -Encoding UTF8 } else { Write-Host '(none yet)' }
+}
+
+if ($Status -or $Wait) {
     $here = Join-Path (Get-Location).Path '.relay'
-    $id = Get-RelayPid $here
-    if ($id) { Write-Host "relay: RUNNING (pid $id, $(((Get-Content (Join-Path $here 'RUNNING') -Raw).Trim() -split '\|')[1..2] -join ', '))" }
-    else { Write-Host 'relay: NOT running in this folder' }
-    $h = Join-Path $here 'HANDOFF.md'
-    if (Test-Path $h) { Get-Content $h -TotalCount 10 -Encoding UTF8 } else { Write-Host '(no .relay/HANDOFF.md yet)' }
-    exit 0
+    if ($Wait) {
+        $deadline = (Get-Date).AddMinutes($Minutes)
+        while ((Get-RelayPid $here) -and (Get-Date) -lt $deadline) { Start-Sleep 5 }
+    }
+    Show-Report $here
+    if ($Wait) { exit (Get-ExitCode $here) } else { exit 0 }
 }
 
 # Apps started before the key was saved don't have it in their environment yet.
 if (-not $env:XINGCHI_API_KEY) { $env:XINGCHI_API_KEY = [Environment]::GetEnvironmentVariable('XINGCHI_API_KEY', 'User') }
 if (-not $env:XINGCHI_API_KEY) { Write-Error 'XINGCHI_API_KEY is not set. Run install.ps1.'; exit 1 }
-
-try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false } catch {}  # show Vietnamese output
 
 if ($Task -and (Test-Path -LiteralPath $Task -PathType Leaf)) { $Task = Get-Content -LiteralPath $Task -Raw -Encoding UTF8 }
 
@@ -95,14 +142,19 @@ if ($LASTEXITCODE -eq 0 -and $exclude -and -not (Select-String -Quiet -SimpleMat
 }
 
 if ($Task) {
-    [IO.File]::WriteAllText($taskFile, $Task, (New-Object System.Text.UTF8Encoding $false))
-    Remove-Item $handoff -ErrorAction SilentlyContinue      # new task, fresh handoff
+    # New sub-task: fresh handoff, base commit for the report, its own check.
+    [IO.File]::WriteAllText($taskFile, $Task, $utf8)
+    Remove-Item (Join-Path $dir 'HANDOFF.md'), (Join-Path $dir 'BASE'), (Join-Path $dir 'CHECK_CMD') -ErrorAction SilentlyContinue
+    $head = git -C $work rev-parse HEAD 2>$null
+    if ($LASTEXITCODE -eq 0) { [IO.File]::WriteAllText((Join-Path $dir 'BASE'), $head, $utf8) }
+    if ($Check) { [IO.File]::WriteAllText((Join-Path $dir 'CHECK_CMD'), $Check, $utf8) }
 } elseif (-not (Test-Path $taskFile)) {
     Write-Error 'No task. Usage: relay "what to do"   (or a .md file path)'; exit 1
 }
+Remove-Item (Join-Path $dir 'RESULT'), (Join-Path $dir 'CHECK.txt') -ErrorAction SilentlyContinue
 
 if ($Window) {
-    # Task is already in .relay/TASK.md, so the new window just continues it.
+    # The task is in .relay/, so the new window just continues it.
     # Launch through WMI, not as a child of this shell: agent apps (Antigravity,
     # Codex) run each command in a job object and kill its whole process tree
     # when the command ends, which used to take the relay window with it.
@@ -118,26 +170,50 @@ if ($Window) {
     for ($i = 0; $i -lt 30 -and (Get-RelayPid $dir) -ne $id; $i++) { Start-Sleep 1 }
     if ((Get-RelayPid $dir) -ne $id) { Write-Error "The relay window (pid $id) did not start. Run relay without -Window to see why."; exit 1 }
     Write-Host "relay: RUNNING in its own window (pid $id), folder $work"
-    Write-Host 'Check it later with: relay -Status   (run in that folder)'
+    Write-Host "Wait for it and get the report with: relay -Wait -Minutes 30   (run in that folder)"
     exit 0
 }
 
 # Prompt stays ASCII: PowerShell 5.1 pipes mangle Vietnamese, so the task travels as a file.
 $protocol = @'
-You are one leg of a relay working on one TASK. Rules:
+You are a worker leg of a relay, doing one sub-task for a supervising agent who will review your diff. Rules:
 - This session is cut off after about 100 model requests (every tool call is one), possibly mid-step, with no warning. The next leg sees only the files and .relay/HANDOFF.md.
-- Start by reading .relay/HANDOFF.md if it exists, plus `git status` and `git log --oneline -5` in a git repo. Never redo finished work.
+- Start by reading .relay/TASK.md and .relay/HANDOFF.md (if it exists), plus `git status` and `git log --oneline -5` in a git repo. Never redo finished work.
+- Do only what TASK.md asks. Anything else you notice goes into HANDOFF.md under "Notes for supervisor", not into code.
 - After every meaningful step (files changed, test run, commit, decision), rewrite .relay/HANDOFF.md: done, next (concrete), gotchas. At most 40 lines.
 - In a git repo, commit each working checkpoint.
+- If .relay/CHECK_CMD exists, it is the acceptance check (a PowerShell command). Run it before you finish; it must pass.
 - gh and git work directly in this shell; no proxy tricks needed.
 - You are already inside relay: never run `relay` yourself.
-- When the whole TASK is done and verified, make the first line of .relay/HANDOFF.md exactly: STATUS: DONE
-- If only the user can decide something, make the first line: STATUS: BLOCKED: <question>   and stop.
-
-The TASK is the file .relay/TASK.md (UTF-8). Read it first.
+- When the sub-task is done and verified, make the first line of .relay/HANDOFF.md exactly: STATUS: DONE
+- If only the supervisor or user can decide something, make the first line: STATUS: BLOCKED: <question>   and stop.
 '@
 
 function Read-Handoff { if (Test-Path $handoff) { Get-Content $handoff -Raw -Encoding UTF8 } else { '' } }
+
+# Run the acceptance check ourselves: the report must not rest on the worker's word.
+function Invoke-Check {
+    $cmd = Read-Text (Join-Path $dir 'CHECK_CMD')
+    if (-not $cmd) { return }
+    Write-Host "relay: running check: $cmd"
+    $wrapped = "$cmd`nif (-not `$?) { exit [Math]::Max(1, [int]`$LASTEXITCODE) }"
+    $enc = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($wrapped))
+    Push-Location $work
+    $out = (powershell -NoProfile -ExecutionPolicy Bypass -EncodedCommand $enc 2>&1 | ForEach-Object { "$_" }) -join "`n"
+    $code = $LASTEXITCODE
+    Pop-Location
+    $tail = ($out -split "`r?`n" | Select-Object -Last 60) -join "`n"
+    [IO.File]::WriteAllText((Join-Path $dir 'CHECK.txt'), "exit=$code`n$tail", $utf8)
+}
+
+function Stop-Relay($result) {
+    [IO.File]::WriteAllText((Join-Path $dir 'RESULT'), $result, $utf8)
+    if ($result -like 'DONE*') { Invoke-Check }
+    Remove-Item $running -ErrorAction SilentlyContinue
+    Write-Host ''
+    Show-Report $dir
+    exit (Get-ExitCode $dir)
+}
 
 $stall = 0
 "$PID|starting|$(Get-Date -Format s)" | Set-Content $running
@@ -145,12 +221,8 @@ try {
 for ($leg = 1; $leg -le $MaxLegs; $leg++) {
     $before = Read-Handoff
     $first = ($before -split "`r?`n")[0].TrimStart([char]0xFEFF)
-    if ($first -match '^STATUS:\s*DONE') { Write-Host 'relay: DONE. See .relay/HANDOFF.md'; exit 0 }
-    if ($first -match '^STATUS:\s*BLOCKED') {
-        Write-Host "relay: $first"
-        Write-Host 'Replace that line in .relay/HANDOFF.md with your answer, then run: relay'
-        exit 2
-    }
+    if ($first -match '^STATUS:\s*DONE') { Stop-Relay 'DONE' }
+    if ($first -match '^STATUS:\s*(BLOCKED.*)') { Stop-Relay $Matches[1] }
 
     Write-Host "`n===== relay leg $leg / $MaxLegs =====" -ForegroundColor Cyan
     "$PID|leg $leg/$MaxLegs|since $(Get-Date -Format s)" | Set-Content $running
@@ -165,9 +237,9 @@ for ($leg = 1; $leg -le $MaxLegs; $leg++) {
 
     if ((Read-Handoff) -eq $before) {
         $stall++
-        if ($stall -ge 2) { Write-Host 'relay: 2 legs changed nothing, stopping. Read the output above.'; exit 1 }
+        if ($stall -ge 2) { Stop-Relay 'STALLED: 2 legs in a row changed nothing' }
         Start-Sleep 15      # likely a network/gateway hiccup; give it a moment
     } else { $stall = 0 }
 }
-Write-Host "relay: reached MaxLegs=$MaxLegs without STATUS: DONE"; exit 1
-} finally { Remove-Item $running -ErrorAction SilentlyContinue }   # also runs on exit
+Stop-Relay "MAXLEGS: $MaxLegs legs without STATUS: DONE"
+} finally { Remove-Item $running -ErrorAction SilentlyContinue }   # also runs on exit or Ctrl+C

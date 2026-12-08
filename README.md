@@ -6,9 +6,13 @@ API Xingchi (`gpt-6.1-sol`) cắt mỗi phiên ở khoảng **100 request**. Sá
 nó không báo lỗi, mà agent tự dưng không gọi được tool nữa. Trông như "mất quyền
 thao tác repo", thật ra là hết hạn mức phiên.
 
-Lệnh `relay` giải quyết chuyện đó: nó chạy công việc bằng nhiều phiên Codex mới
-nối tiếp nhau. Phiên trước ghi tiến độ, phiên sau đọc rồi làm tiếp, cho tới khi
-xong. Không cần ai ngồi trông, không phải tả lại đặc tính API cho agent nào nữa.
+Lệnh `relay` giao **một việc con** cho một "worker" Xingchi: nhiều phiên Codex mới
+nối tiếp nhau, phiên trước ghi tiến độ, phiên sau đọc rồi làm tiếp. Agent lớn
+(Claude Code, Codex…) là **người giám sát**: chia việc, chờ worker xong, đọc báo
+cáo và diff, chạy lại lệnh kiểm tra, rồi nhận hoặc trả lại kèm góp ý.
+
+Agent chỉ giao việc cho Xingchi khi **bạn bảo** ("giao cho xingchi", "dùng relay",
+"để model nhỏ làm"). Ra lệnh bình thường thì agent tự làm.
 
 > Bản cũ của Baton (CLI Python ghi nhớ dự án bằng tay qua `STATE.md`, `HANDOFF.md`)
 > vẫn còn trong lịch sử git ở tag [`baton-v1`](https://github.com/togcoder/baton/tree/baton-v1).
@@ -44,25 +48,42 @@ Chạy lại bộ cài bao nhiêu lần cũng được: nó thay khối luật c
 
 ## Dùng
 
-**Cách 1: không làm gì đặc biệt.** Mở chat mới với agent (Codex, DSH, Claude Code…)
-và giao việc như thường. Việc lớn thì agent tự gọi `relay`. Muốn chắc ăn thì
-thêm câu *"dùng relay nhé"*.
+**Cách 1: bảo agent giao việc.** Trong chat với agent (Claude Code, Codex…), nói
+rõ *"giao cho xingchi làm, bạn giám sát"*. Agent sẽ (theo luật trong
+[`relay-rule.md`](relay-rule.md)):
+
+1. Chia việc thành các việc con cỡ ~50 lần gọi tool, mỗi việc kèm một lệnh kiểm tra.
+2. `relay "<việc con>" -Check "<lệnh kiểm tra>" -Window`
+3. `relay -Wait -Minutes 9` để chờ (Claude Code chạy lệnh này ngầm và được báo
+   khi xong; app khác gọi lại nếu chưa xong).
+4. Đọc báo cáo, xem `git diff`, tự chạy lại lệnh kiểm tra. Đạt thì nhận, chưa
+   đạt thì `relay "Fix: <góp ý cụ thể>" ... -Window`.
+5. Báo bạn kết quả kèm bằng chứng đã kiểm.
+
+Không nói gì thì agent tự làm, không gọi relay.
 
 **Cách 2: tự gõ**, trong thư mục dự án:
 
 ```powershell
-relay "Sửa hết lỗi test trong repo này, chạy lại test, commit." -Window
+relay "Sửa hết lỗi test trong repo này, commit." -Check "npm test" -Window
+relay -Wait
 ```
 
 | Lệnh | Ý nghĩa |
 |---|---|
 | `relay "việc"` | Chạy ngay trong cửa sổ hiện tại |
 | `relay "việc" -Window` | Mở cửa sổ riêng, trả về ngay (agent nên dùng cách này) |
+| `-Check "lệnh"` | Lệnh PowerShell chứng minh việc xong. Worker phải làm nó qua; relay tự chạy lại khi worker báo xong |
+| `relay -Wait -Minutes 30` | Chờ worker xong (tối đa 30 phút) rồi in báo cáo. Mã thoát: 0 xong và kiểm đạt, 2 bị chặn, 3 vẫn đang chạy, 1 còn lại |
+| `relay -Status` | In báo cáo ngay, không chờ |
 | `relay "việc" -Worktree` | Làm trong một bản sao riêng (git worktree + nhánh mới) cạnh repo |
 | `relay .\viec.md` | Lấy mô tả việc từ file |
 | `relay` | Chạy tiếp việc đang dở trong thư mục này |
-| `relay -Status` | Relay ở thư mục này có **thật sự** đang chạy không, đang ở leg mấy, kèm đầu `HANDOFF.md` |
 | `-Effort xhigh` | Mức suy nghĩ: `medium`, `high` (mặc định), `xhigh`, `max` |
+
+Báo cáo gồm: đang chạy hay đã xong (`DONE`, `BLOCKED: <câu hỏi>`, `STALLED`,
+`MAXLEGS`), kết quả lệnh kiểm tra kèm output nếu trượt, các commit và diffstat
+từ lúc bắt đầu việc con, đầu `HANDOFF.md`.
 
 ## Nó chạy thế nào
 
@@ -71,12 +92,12 @@ relay "Sửa hết lỗi test trong repo này, chạy lại test, commit." -Wind
    ghi tiến độ vào `.relay\HANDOFF.md`.
 3. Gần request 100, phiên bị cắt. Relay mở **leg 2**: phiên mới đọc `HANDOFF.md`
    và `git log`, làm tiếp, không làm lại phần đã xong.
-4. Cứ thế cho tới khi dòng đầu `HANDOFF.md` là `STATUS: DONE`.
-5. Nếu cần bạn quyết định, dòng đầu là `STATUS: BLOCKED: <câu hỏi>`. Sửa dòng đó
-   thành câu trả lời rồi gõ `relay`.
+4. Cứ thế cho tới khi dòng đầu `HANDOFF.md` là `STATUS: DONE`. Relay **tự chạy
+   lệnh `-Check`**, không tin lời worker, rồi ghi kết quả vào `.relay\RESULT`
+   và `.relay\CHECK.txt`.
+5. Nếu cần quyết định, dòng đầu là `STATUS: BLOCKED: <câu hỏi>`. Người giám sát
+   (hoặc bạn) trả lời bằng một việc con mới.
 6. Hai leg liền không tiến triển gì thì relay tự dừng, để khỏi đốt request vô ích.
-
-Xem tiến độ bất cứ lúc nào: `relay -Status` trong thư mục đó, hoặc mở `.relay\HANDOFF.md`.
 
 ### Vì sao `-Window` khởi chạy qua WMI
 
@@ -99,8 +120,8 @@ mới đã thật sự vào vòng lặp, và ghi pid vào `.relay\RUNNING` để
 
 ## Relay để lại gì
 
-- Thư mục `.relay\` trong thư mục làm việc: `TASK.md`, `HANDOFF.md`, và `RUNNING`
-  trong lúc relay chạy. Nó tự được loại khỏi git
+- Thư mục `.relay\` trong thư mục làm việc: `TASK.md`, `HANDOFF.md`, `BASE`,
+  `CHECK_CMD`, `RESULT`, `CHECK.txt`, và `RUNNING` trong lúc relay chạy. Nó tự được loại khỏi git
   qua `.git\info\exclude`, không đụng `.gitignore` của bạn.
 - Codex tự lưu nhật ký mỗi phiên vào `~\.codex\sessions`, khoảng 0,6 MB cho một
   phiên dùng hết 100 request.

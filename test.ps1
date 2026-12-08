@@ -10,12 +10,14 @@ function Check($name, $ok) {
     if ($ok) { Write-Host "ok   $name" } else { Write-Host "FAIL $name" -ForegroundColor Red; $script:fails++ }
 }
 
-# Fake codex, found by relay.ps1 before the real one: each call is one leg and
-# writes $global:plan[leg] as HANDOFF.md ($null = the leg writes nothing).
+# Fake codex, found by relay.ps1 before the real one: each call is one leg,
+# runs $global:onLeg (the "work") and writes $global:plan[leg] as HANDOFF.md
+# ($null = the leg writes nothing).
 function codex {
     $global:legs++
     $dir = $args[[array]::IndexOf($args, '-C') + 1]
     $global:sawRunning = Get-Content (Join-Path $dir '.relay\RUNNING') -ErrorAction SilentlyContinue
+    if ($global:onLeg) { & $global:onLeg $dir }
     $text = $global:plan[$global:legs - 1]
     if ($text) { [IO.File]::WriteAllText((Join-Path $dir '.relay\HANDOFF.md'), $text) }
 }
@@ -39,12 +41,15 @@ try {
     Check '.relay/ stays out of git' (-not (git status --porcelain))
     Check 'RUNNING names the pid and leg during a leg' ($global:sawRunning -like "$PID|leg 2/*")
     Check 'RUNNING is removed when relay ends' (-not (Test-Path "$tmp\.relay\RUNNING"))
-    Check '-Status says NOT running after the end' ((& $relay -Status 6>&1 | Out-String) -match 'NOT running')
+    Check '-Status says FINISHED: DONE after the end' ((& $relay -Status 6>&1 | Out-String) -match 'FINISHED: DONE')
 
     # Another live relay in this folder: refuse to start, keep its task.
     $busy = Start-Process powershell -ArgumentList '-NoProfile', '-Command', 'Start-Sleep 60' -WindowStyle Hidden -PassThru
     "$($busy.Id)|leg 3/30|now" | Set-Content "$tmp\.relay\RUNNING"
     Check '-Status says RUNNING for a live relay' ((& $relay -Status 6>&1 | Out-String) -match "RUNNING \(pid $($busy.Id)")
+    $t = Get-Date
+    $report = & $relay -Wait -Minutes 0.05 6>&1 | Out-String
+    Check '-Wait gives up after -Minutes with exit 3' ($LASTEXITCODE -eq 3 -and $report -match 'RUNNING' -and ((Get-Date) - $t).TotalSeconds -lt 20)
     $code = Invoke-Relay @('STATUS: DONE') @{ Task = 'second task' }
     Check 'second relay in the same folder is refused' ($code -eq 1 -and $global:legs -eq 0 -and [IO.File]::ReadAllText("$tmp\.relay\TASK.md") -eq $vi)
     Stop-Process -Id $busy.Id -Force; Remove-Item "$tmp\.relay\RUNNING"
@@ -55,6 +60,22 @@ try {
 
     $code = Invoke-Relay @('STATUS: BLOCKED: which database?') @{ Task = 'task b' }
     Check 'BLOCKED exits 2 after one leg' ($code -eq 2 -and $global:legs -eq 1)
+    $report = & $relay -Wait 6>&1 | Out-String
+    Check '-Wait reports the question, exit 2' ($LASTEXITCODE -eq 2 -and $report -match 'FINISHED: BLOCKED: which database\?')
+
+    # -Check: relay runs it itself once the worker says DONE, and reports what changed.
+    $global:onLeg = { param($d) Set-Content "$d\ok.txt" 'ok'; git -C $d add ok.txt; git -C $d -c user.name=t -c user.email=t@t commit -q -m 'add ok' }
+    $code = Invoke-Relay @('STATUS: DONE') @{ Task = 'make ok.txt'; Check = 'if (-not (Test-Path ok.txt)) { exit 1 }' }
+    $global:onLeg = $null
+    $report = & $relay -Wait 6>&1 | Out-String
+    Check '-Check passes: exit 0, -Wait exit 0' ($code -eq 0 -and $LASTEXITCODE -eq 0)
+    Check 'report: result, check, commits, diff since base' ($report -match 'FINISHED: DONE' -and $report -match 'check: PASSED' -and $report -match 'add ok' -and $report -match 'ok\.txt\s+\|\s+1 \+')
+
+    $code = Invoke-Relay @('STATUS: DONE') @{ Task = 'claims done'; Check = 'if (-not (Test-Path missing.txt)) { "missing.txt not found"; exit 3 }' }
+    $report = & $relay -Wait 6>&1 | Out-String
+    Check 'worker says DONE, check fails: exit 1 with its output' ($code -eq 1 -and $LASTEXITCODE -eq 1 -and $report -match 'check: FAILED \(exit=3\)' -and $report -match 'missing.txt not found')
+    $code = Invoke-Relay @('STATUS: DONE') @{ Task = 'claims done'; Check = 'Get-Item nope.txt' }
+    Check 'a failing cmdlet as the check counts as failed' ($code -eq 1)
 
     $code = Invoke-Relay @($null, $null, $null) @{ Task = 'task c' }
     Check 'two idle legs stop with exit 1' ($code -eq 1 -and $global:legs -eq 2)
