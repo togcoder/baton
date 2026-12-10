@@ -13,8 +13,12 @@ smaller model ("giao cho xingchi", "dùng relay", "để model nhỏ làm"...). 
 you are the supervisor and you answer for the result:
 
 1. Split the job into sub-tasks of about 50 tool calls each. Write each one
-   self-contained: goal, files, constraints, what done looks like.
-2. Start one with a command that proves it is done (tests, build, a script):
+   self-contained: goal, files, constraints, and a "Done when" list of
+   measurable criteria.
+2. Start one with a check that measures the output itself (the data, the
+   rendered result, the numbers), not only that existing tests still pass.
+   Workers pass checks to the letter (one hid a button so a row fit), so word
+   them so that gaming them fails:
 
        relay "<sub-task>" -Check "<PowerShell command>" -Window
 
@@ -27,9 +31,13 @@ you are the supervisor and you answer for the result:
    check passed, 2 = blocked (the worker's question is in the report),
    1 = check failed, stalled or out of legs. Do not poll more often.
 4. Review before you accept. The report gives the result, the check output
-   (relay ran it itself), the commits and diffstat since the sub-task began.
-   Read the real diff (`git diff <base>`) and run the check yourself. The
-   worker's own "done" proves nothing.
+   (relay ran it itself), the commits and diffstat since the sub-task began,
+   and the worker's "Done when" evidence. DONE + check PASSED proves only the
+   check. Yourself: read the diff (`git diff <base>`) against every Done-when
+   item and look for gaming (hidden, skipped, special-cased, weakened tests);
+   open any screenshots; run the full suite, dependents included; check any
+   failure the worker calls "unrelated" against the base commit; make sure
+   Vietnamese text in files is not "?". Expect about half to need a second round.
 5. Not right: send it back, same folder, with specific feedback:
    `relay "Fix: <what is wrong, where, what done looks like>" -Check "<cmd>" -Window`.
    Blocked: answer it yourself if you can, else ask the user.

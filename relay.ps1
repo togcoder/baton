@@ -66,6 +66,7 @@ function Show-Report($d) {
     $id = Get-RelayPid $d
     $result = Read-Text (Join-Path $d 'RESULT')
     if ($id) { Write-Host "relay: RUNNING (pid $id, $(((Read-Text (Join-Path $d 'RUNNING')) -split '\|')[1..2] -join ', '))" }
+    elseif ($result -eq 'DONE') { Write-Host 'relay: FINISHED: worker says DONE. That proves only the check below; review the diff against TASK.md.' }
     elseif ($result) { Write-Host "relay: FINISHED: $result" }
     else { Write-Host 'relay: NOT running, and no result (never started, or killed)' }
 
@@ -90,7 +91,7 @@ function Show-Report($d) {
     }
     Write-Host '--- .relay/HANDOFF.md ---'
     $h = Join-Path $d 'HANDOFF.md'
-    if (Test-Path $h) { Get-Content $h -TotalCount 15 -Encoding UTF8 } else { Write-Host '(none yet)' }
+    if (Test-Path $h) { Get-Content $h -TotalCount 45 -Encoding UTF8 } else { Write-Host '(none yet)' }   # whole handoff, "Done when" included
 }
 
 if ($Status -or $Wait) {
@@ -180,11 +181,17 @@ You are a worker leg of a relay, doing one sub-task for a supervising agent who 
 - This session is cut off after about 100 model requests (every tool call is one), possibly mid-step, with no warning. The next leg sees only the files and .relay/HANDOFF.md.
 - Start by reading .relay/TASK.md and .relay/HANDOFF.md (if it exists), plus `git status` and `git log --oneline -5` in a git repo. Never redo finished work.
 - Do only what TASK.md asks. Anything else you notice goes into HANDOFF.md under "Notes for supervisor", not into code.
+- Meet the intent of TASK.md, not just the wording of a target or check. Never make one pass by hiding, skipping, special-casing or weakening something (e.g. hiding a button so a row fits). If the goal cannot be met honestly, say so under "Notes for supervisor".
 - After every meaningful step (files changed, test run, commit, decision), rewrite .relay/HANDOFF.md: done, next (concrete), gotchas. At most 40 lines.
+- Write every text file as UTF-8. Windows PowerShell 5.1 Set-Content, Out-File and > write ANSI or UTF-16 and turn Vietnamese into "?": use -Encoding utf8 or [IO.File]::WriteAllText.
 - In a git repo, commit each working checkpoint.
-- If .relay/CHECK_CMD exists, it is the acceptance check (a PowerShell command). Run it before you finish; it must pass.
+- If .relay/CHECK_CMD exists, it is the acceptance check (a PowerShell command). It must pass, but passing it alone is not done.
+- Also run the tests of code that depends on what you changed, not only the check.
+- Look at every screenshot or image you make (open it with your image viewing tool) before you claim anything about it.
+- Call a failure pre-existing or unrelated only after showing it also fails at the commit in .relay/BASE.
 - gh and git work directly in this shell; no proxy tricks needed.
 - You are already inside relay: never run `relay` yourself.
+- Before you finish, list under "Done when" in HANDOFF.md each requirement of TASK.md with its evidence (file, command and result). No evidence, not done.
 - When the sub-task is done and verified, make the first line of .relay/HANDOFF.md exactly: STATUS: DONE
 - If only the supervisor or user can decide something, make the first line: STATUS: BLOCKED: <question>   and stop.
 '@

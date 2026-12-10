@@ -127,6 +127,24 @@ mới đã thật sự vào vòng lặp, và ghi pid vào `.relay\RUNNING` để
   phiên dùng hết 100 request.
 - Với `-Window`: một cửa sổ PowerShell còn mở sau khi xong, tự đóng.
 
+## Worker giỏi gì, yếu gì
+
+Rút ra từ một lô việc thật (Xingchi, mức `max`):
+
+- **Giỏi:** phát hiện phiếu hay hợp đồng sai trước khi viết mã; commit bài tái
+  hiện lỗi trước; làm sạch việc khó nhiều tầng (C#, SQL, giao diện); máy khởi
+  động lại giữa chừng vẫn chạy tiếp được.
+- **Yếu:** `DONE` chỉ có nghĩa là lệnh kiểm đã đạt. Worker hay làm cho đạt đúng
+  câu chữ (giấu nút để hàng đủ thấp), không tự xem ảnh mình chụp, sót bài test
+  phụ thuộc, ghi file sai bảng mã thành `?`, và gọi lỗi do chính nó gây ra là
+  "không liên quan".
+- Khoảng một nửa số lượt sạch ngay lần đầu.
+
+Vì vậy mỗi việc con cần danh sách "Done when" đo được và lệnh kiểm đo cả đầu ra.
+Luật của worker bắt nó ghi bằng chứng cho từng mục, chạy cả test phụ thuộc, xem
+ảnh, ghi UTF-8, và chứng minh lỗi "không liên quan" bằng commit gốc. Người giám
+sát vẫn phải tự đọc diff, xem ảnh và chạy cả bộ test trước khi nhận.
+
 ## Lưu ý
 
 - Mỗi leg dùng cấu hình Codex trên máy (`~\.codex\config.toml`). Nếu cấu hình đó

@@ -41,7 +41,7 @@ try {
     Check '.relay/ stays out of git' (-not (git status --porcelain))
     Check 'RUNNING names the pid and leg during a leg' ($global:sawRunning -like "$PID|leg 2/*")
     Check 'RUNNING is removed when relay ends' (-not (Test-Path "$tmp\.relay\RUNNING"))
-    Check '-Status says FINISHED: DONE after the end' ((& $relay -Status 6>&1 | Out-String) -match 'FINISHED: DONE')
+    Check '-Status says FINISHED: DONE after the end' ((& $relay -Status 6>&1 | Out-String) -match 'worker says DONE')
 
     # Another live relay in this folder: refuse to start, keep its task.
     $busy = Start-Process powershell -ArgumentList '-NoProfile', '-Command', 'Start-Sleep 60' -WindowStyle Hidden -PassThru
@@ -69,7 +69,7 @@ try {
     $global:onLeg = $null
     $report = & $relay -Wait 6>&1 | Out-String
     Check '-Check passes: exit 0, -Wait exit 0' ($code -eq 0 -and $LASTEXITCODE -eq 0)
-    Check 'report: result, check, commits, diff since base' ($report -match 'FINISHED: DONE' -and $report -match 'check: PASSED' -and $report -match 'add ok' -and $report -match 'ok\.txt\s+\|\s+1 \+')
+    Check 'report: result, check, commits, diff since base' ($report -match 'worker says DONE' -and $report -match 'check: PASSED' -and $report -match 'add ok' -and $report -match 'ok\.txt\s+\|\s+1 \+')
 
     $code = Invoke-Relay @('STATUS: DONE') @{ Task = 'claims done'; Check = 'if (-not (Test-Path missing.txt)) { "missing.txt not found"; exit 3 }' }
     $report = & $relay -Wait 6>&1 | Out-String
