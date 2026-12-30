@@ -82,3 +82,7 @@ The key goes into an environment variable, never into a file in the repository. 
 - **Providers change their rules.** Baton runs the real OpenCode under its own name. If your provider does not allow automated use, do not use it there.
 
 The [Vietnamese README](README.vi.md) goes further into how it works. The tests use a stand-in for OpenCode, so they cost no requests: `powershell -ExecutionPolicy Bypass -File test.ps1`.
+
+## License
+
+[Apache 2.0](LICENSE).
