@@ -45,7 +45,7 @@ foreach ($f in '.codex\AGENTS.md', '.gemini\GEMINI.md', '.dsh\AGENTS.md', '.conf
 }
 
 # 4. What relay needs to run.
-if (-not (Get-Command codex -ErrorAction SilentlyContinue)) { Write-Warning 'codex not found. Install it: npm i -g @openai/codex' }
+if (-not (Get-Command opencode, "$env:LOCALAPPDATA\Programs\ai.opencode.desktop\opencode-cli.exe" -ErrorAction SilentlyContinue)) { Write-Warning 'OpenCode not found; relay workers run in it. Install it from https://opencode.ai' }
 if (-not (Get-Command git -ErrorAction SilentlyContinue)) { Write-Warning 'git not found. Install it: winget install Git.Git' }
 if (-not (Get-Command gh -ErrorAction SilentlyContinue)) { Write-Warning 'gh not found (only needed for GitHub work): winget install GitHub.cli, then gh auth login' }
 $policy = 'MachinePolicy', 'UserPolicy', 'CurrentUser', 'LocalMachine' |

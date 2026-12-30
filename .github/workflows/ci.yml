@@ -5,6 +5,6 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Test relay with a fake codex
+      - name: Test relay with a fake opencode
         shell: powershell
         run: ./test.ps1

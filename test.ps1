@@ -1,5 +1,5 @@
 <#
-test.ps1 - checks relay's loop with a fake `codex`, so it costs no requests.
+test.ps1 - checks relay's loop with a fake `opencode`, so it costs no requests.
 
   powershell -ExecutionPolicy Bypass -File test.ps1
 #>
@@ -10,13 +10,18 @@ function Check($name, $ok) {
     if ($ok) { Write-Host "ok   $name" } else { Write-Host "FAIL $name" -ForegroundColor Red; $script:fails++ }
 }
 
-# Fake codex, found by relay.ps1 before the real one: each call is one leg,
+# Fake opencode, found by relay.ps1 before the real one: each call is one leg,
 # runs $global:onLeg (the "work") and writes $global:plan[leg] as HANDOFF.md
 # ($null = the leg writes nothing).
-function codex {
-    if ($args -contains '--ephemeral') { return $global:probeSays }   # relay's one-off question before a run
-    $global:legs++
-    $dir = $args[[array]::IndexOf($args, '-C') + 1]
+function opencode {
+    $prompt = "$input"
+    $global:LASTEXITCODE = 0
+    if ($prompt -eq 'Reply with only: ok') {                # relay's one question before a run
+        if ($global:refuse) { $global:LASTEXITCODE = 1; return '> build', "$([char]27)[91mError: $([char]27)[0m$global:refuse" }
+        return 'ok'
+    }
+    $global:legs++; $global:sawArgs = "$args"
+    $dir = (Get-Location).Path
     $global:sawRunning = Get-Content (Join-Path $dir '.relay\RUNNING') -ErrorAction SilentlyContinue
     if ($global:onLeg) { & $global:onLeg $dir }
     $text = $global:plan[$global:legs - 1]
@@ -38,6 +43,7 @@ try {
 
     $code = Invoke-Relay @("STATUS: IN PROGRESS`nstep 1 done", 'STATUS: DONE') @{ Task = $vi }
     Check 'two legs, then DONE exits 0' ($code -eq 0 -and $global:legs -eq 2)
+    Check 'each leg is a fresh private opencode session' ($global:sawArgs -match '--standalone' -and $global:sawArgs -match 'xingchiapi/gpt-6.1-sol#high' -and $global:sawArgs -notmatch '--continue|--session')
     Check 'Vietnamese task saved intact as UTF-8' ([IO.File]::ReadAllText("$tmp\.relay\TASK.md") -eq $vi)
     Check '.relay/ stays out of git' (-not (git status --porcelain))
     Check 'RUNNING names the pid and leg during a leg' ($global:sawRunning -like "$PID|leg 2/*")
@@ -78,11 +84,11 @@ try {
     $code = Invoke-Relay @('STATUS: DONE') @{ Task = 'claims done'; Check = 'Get-Item nope.txt' }
     Check 'a failing cmdlet as the check counts as failed' ($code -eq 1)
 
-    $global:probeSays = 'ERROR: unexpected status 403 Forbidden: official clients only, url: https://x/v1/responses'
+    $global:refuse = 'official clients only'
     $code = Invoke-Relay @('STATUS: DONE') @{ Task = 'refused' }
-    $global:probeSays = 'ok'
+    $global:refuse = $null
     $report = & $relay -Wait 6>&1 | Out-String
-    Check 'a refusal stops before any leg and is reported' ($code -eq 1 -and $global:legs -eq 0 -and $LASTEXITCODE -eq 1 -and $report -match 'FINISHED: REFUSED: .*403 Forbidden: official clients only')
+    Check 'a refusal stops before any leg and is reported' ($code -eq 1 -and $global:legs -eq 0 -and $LASTEXITCODE -eq 1 -and $report -match 'FINISHED: REFUSED: Error: official clients only')
 
     $code = Invoke-Relay @($null, $null, $null) @{ Task = 'task c' }
     Check 'two idle legs stop with exit 1' ($code -eq 1 -and $global:legs -eq 2)

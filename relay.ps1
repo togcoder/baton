@@ -1,6 +1,6 @@
 <#
 relay - hand one bounded sub-task to a Xingchi worker (gpt-6.1-sol, through
-`codex exec`) and report back to the supervising agent.
+`opencode run`) and report back to the supervising agent.
 
 Xingchi cuts every session off at about 100 requests (near the cap it stops
 returning tool calls, with no error). relay chains fresh sessions ("legs"):
@@ -155,25 +155,32 @@ if ($Task) {
 }
 Remove-Item (Join-Path $dir 'RESULT'), (Join-Path $dir 'CHECK.txt') -ErrorAction SilentlyContinue
 
-$codexArgs = @('exec', '--skip-git-repo-check', '-C', $work,
-    '-c', 'model_provider=xingchi',
-    '-c', 'model_providers.xingchi.name=Xingchi',
-    '-c', 'model_providers.xingchi.base_url=https://api.xingchiapi.com/v1',
-    '-c', 'model_providers.xingchi.env_key=XINGCHI_API_KEY',
-    '-c', 'model_providers.xingchi.wire_api=responses',
-    '-c', "model_reasoning_effort=$Effort",
-    '-m', 'gpt-6.1-sol')
+# The worker is the real OpenCode, under its own name. Xingchi refuses `codex exec` (403) since December 2026.
+$opencode = if (Get-Command opencode -ErrorAction SilentlyContinue) { 'opencode' }
+            else { "$env:LOCALAPPDATA\Programs\ai.opencode.desktop\opencode-cli.exe" }   # the desktop app's own CLI
+if (-not (Get-Command $opencode -ErrorAction SilentlyContinue)) { Write-Error 'opencode not found. Install it from https://opencode.ai'; exit 1 }
+# Carry the provider along, so this does not depend on the user's opencode config.
+$env:OPENCODE_CONFIG_CONTENT = @'
+{"providers":{"xingchiapi":{"name":"Xingchi API","package":"@opencode/ai/providers/openai/responses",
+"settings":{"baseURL":"https://api.xingchiapi.com/v1","apiKey":"{env:XINGCHI_API_KEY}","transport":"http"},"body":{"store":false},
+"models":{"gpt-6.1-sol":{"name":"GPT-6.1 Sol","limit":{"context":1050000,"output":128000},
+"capabilities":{"tools":true,"input":["text","image"],"output":["text"],"temperature":false,
+"reasoning":{"supported":true,"effort":["low","medium","high","xhigh","max"]}}}}}}}
+'@
+# --standalone: a private server per leg, so key and config are always current. Prompt comes on stdin.
+function Invoke-Worker($prompt) {
+    Push-Location $work
+    try { $prompt | & $opencode run --standalone --archived --auto -m "xingchiapi/gpt-6.1-sol#$Effort" } finally { Pop-Location }
+}
 
-# Ask once, without retries, before any worker starts. A refusal (401 dead key,
-# 403 client not allowed, 404 model gone) used to look like a worker that did nothing.
+# Ask once before any worker starts. A refusal (dead key, client not allowed,
+# model gone) used to look like a worker that did nothing.
 if (-not $SkipProbe) {
-    $out = ('Reply with only: ok' | codex @codexArgs --ephemeral `
-        -c model_providers.xingchi.stream_max_retries=0 `
-        -c model_providers.xingchi.request_max_retries=0 - 2>&1 | ForEach-Object { "$_" }) -join "`n"
-    if ($out -match 'unexpected status (40[134][^\r\n]*)') {
-        $why = "REFUSED: Xingchi answered $($Matches[1])"
+    $out = Invoke-Worker 'Reply with only: ok' 2>&1 | ForEach-Object { "$_" -replace '\x1b\[[0-9;]*m', '' }
+    if ($LASTEXITCODE -ne 0) {
+        $why = 'REFUSED: ' + (($out | Where-Object { $_.Trim() -and $_ -notmatch '^> ' } | Select-Object -Last 3) -join ' ')
         [IO.File]::WriteAllText((Join-Path $dir 'RESULT'), $why, $utf8)
-        Write-Error "$why`nNo worker was started. Tell the user; do not retry, and do not disguise the client to get around it."
+        Write-Error "$why`nNo worker was started. If this is about the key or the client, tell the user: do not retry, and do not disguise the client."
         exit 1
     }
 }
@@ -257,7 +264,7 @@ for ($leg = 1; $leg -le $MaxLegs; $leg++) {
 
     Write-Host "`n===== relay leg $leg / $MaxLegs =====" -ForegroundColor Cyan
     "$PID|leg $leg/$MaxLegs|since $(Get-Date -Format s)" | Set-Content $running
-    $protocol | codex @codexArgs -
+    Invoke-Worker $protocol
 
     if ((Read-Handoff) -eq $before) {
         $stall++

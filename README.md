@@ -6,7 +6,7 @@ API Xingchi (`gpt-6.1-sol`) cắt mỗi phiên ở khoảng **100 request**. Sá
 nó không báo lỗi, mà agent tự dưng không gọi được tool nữa. Trông như "mất quyền
 thao tác repo", thật ra là hết hạn mức phiên.
 
-Lệnh `relay` giao **một việc con** cho một "worker" Xingchi: nhiều phiên Codex mới
+Lệnh `relay` giao **một việc con** cho một "worker" Xingchi: nhiều phiên OpenCode mới
 nối tiếp nhau, phiên trước ghi tiến độ, phiên sau đọc rồi làm tiếp. Agent lớn
 (Claude Code, Codex…) là **người giám sát**: chia việc, chờ worker xong, đọc báo
 cáo và diff, chạy lại lệnh kiểm tra, rồi nhận hoặc trả lại kèm góp ý.
@@ -19,8 +19,9 @@ Agent chỉ giao việc cho Xingchi khi **bạn bảo** ("giao cho xingchi", "d�
 
 ## Cài đặt (mỗi máy một lần)
 
-Cần có sẵn: [Codex CLI](https://github.com/openai/codex) (`npm i -g @openai/codex`),
-git, và `gh` nếu muốn làm việc với GitHub.
+Cần có sẵn: [OpenCode](https://opencode.ai) (bản desktop hay CLI đều được), git, và
+`gh` nếu muốn làm việc với GitHub. Không cần tự khai báo Xingchi trong OpenCode:
+relay mang cấu hình đó theo.
 
 ```powershell
 gh repo clone togcoder/baton
@@ -82,13 +83,13 @@ relay -Wait
 | `-Effort xhigh` | Mức suy nghĩ: `medium`, `high` (mặc định), `xhigh`, `max` |
 
 Báo cáo gồm: đang chạy hay đã xong (`DONE`, `BLOCKED: <câu hỏi>`, `STALLED`,
-`MAXLEGS`), kết quả lệnh kiểm tra kèm output nếu trượt, các commit và diffstat
+`MAXLEGS`, `REFUSED: <lý do Xingchi từ chối>`), kết quả lệnh kiểm tra kèm output nếu trượt, các commit và diffstat
 từ lúc bắt đầu việc con, đầu `HANDOFF.md`.
 
 ## Nó chạy thế nào
 
 1. Mô tả việc được lưu vào `.relay\TASK.md`.
-2. **Leg 1**: một phiên Codex mới trên Xingchi. Nó làm việc, commit từng bước,
+2. **Leg 1**: một phiên OpenCode mới trên Xingchi. Nó làm việc, commit từng bước,
    ghi tiến độ vào `.relay\HANDOFF.md`.
 3. Gần request 100, phiên bị cắt. Relay mở **leg 2**: phiên mới đọc `HANDOFF.md`
    và `git log`, làm tiếp, không làm lại phần đã xong.
@@ -123,8 +124,8 @@ mới đã thật sự vào vòng lặp, và ghi pid vào `.relay\RUNNING` để
 - Thư mục `.relay\` trong thư mục làm việc: `TASK.md`, `HANDOFF.md`, `BASE`,
   `CHECK_CMD`, `RESULT`, `CHECK.txt`, và `RUNNING` trong lúc relay chạy. Nó tự được loại khỏi git
   qua `.git\info\exclude`, không đụng `.gitignore` của bạn.
-- Codex tự lưu nhật ký mỗi phiên vào `~\.codex\sessions`, khoảng 0,6 MB cho một
-  phiên dùng hết 100 request.
+- OpenCode tự lưu mỗi phiên vào dữ liệu của nó (`~\.local\share\opencode`). Relay
+  tạo phiên ở dạng lưu trữ (archived) nên danh sách phiên của bạn không bị đầy.
 - Với `-Window`: một cửa sổ PowerShell còn mở sau khi xong, tự đóng.
 
 ## Worker giỏi gì, yếu gì
@@ -147,14 +148,18 @@ sát vẫn phải tự đọc diff, xem ảnh và chạy cả bộ test trước
 
 ## Lưu ý
 
-- **Đo ngày 30/12/2026: Xingchi từ chối `codex exec`** (`403`, "chỉ hỗ trợ client
-  lập trình tương tác chính thức"), kể cả bản Codex mới nhất, nên relay hiện
-  không chạy được với Xingchi. Codex mở tương tác và OpenCode vẫn được nhận.
-  Relay hỏi thử một câu trước khi chạy và báo `REFUSED: <lý do>` trong vài giây
-  thay vì để worker đứng im.
-
-- Mỗi leg dùng cấu hình Codex trên máy (`~\.codex\config.toml`). Nếu cấu hình đó
-  là `danger-full-access` và không hỏi duyệt thì leg có toàn quyền trên máy.
+- **Vì sao dùng OpenCode:** từ tháng 12/2026 Xingchi từ chối `codex exec` (`403`,
+  "chỉ hỗ trợ client lập trình tương tác chính thức"), kể cả bản Codex mới nhất.
+  Codex mở tương tác và OpenCode vẫn được nhận (đo ngày 30/12/2026). Relay chạy
+  OpenCode thật, đúng tên của nó, không giả danh client khác.
+- **Rủi ro:** relay là chạy tự động, còn thông báo của Xingchi nói "tương tác". Họ có
+  thể chặn tiếp. Trước khi chạy, relay hỏi thử một câu; bị từ chối thì báo
+  `REFUSED: <lý do>` trong vài giây thay vì để worker đứng im.
+- Worker chạy với `--auto`: OpenCode tự duyệt mọi thao tác không bị cấm rõ trong cấu
+  hình, nên worker gần như có toàn quyền trên máy.
+- Key lưu sẵn trong OpenCode (`opencode auth list`, mục "Xingchi API") được ưu tiên
+  hơn `XINGCHI_API_KEY`. Đổi key mà vẫn báo `Invalid API key` thì gỡ mục đó:
+  `opencode auth logout xingchiapi`.
 - Xingchi chỉ nhận các app lập trình có tên trong danh sách của họ (Codex, Claude
   Code, OpenCode, DeepSeek Harness, Cline, Kilo, Roo…). Gọi thẳng bằng script sẽ bị
   từ chối (`403 client_not_allowed`). Antigravity không có trong danh sách đó.
@@ -165,4 +170,4 @@ sát vẫn phải tự đọc diff, xem ảnh và chạy cả bộ test trước
 powershell -ExecutionPolicy Bypass -File test.ps1
 ```
 
-Test dùng một `codex` giả nên không tốn request. CI chạy lại test này mỗi lần push.
+Test dùng một `opencode` giả nên không tốn request. CI chạy lại test này mỗi lần push.
