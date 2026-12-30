@@ -15,7 +15,7 @@ report, so the supervisor judges real output, not the worker's own claim.
   relay "sub-task" -Worktree -Window       # work in a new git worktree + branch next to the repo
   relay                             # continue the sub-task already in .relay/ (this window)
 
-Report: RUNNING / FINISHED: DONE|BLOCKED|STALLED|MAXLEGS, check PASSED/FAILED
+Report: RUNNING / FINISHED: DONE|BLOCKED|STALLED|MAXLEGS|REFUSED, check PASSED/FAILED
 with its output, commits and diffstat since the sub-task began, top of HANDOFF.
 Exit codes of a run and of -Wait: 0 done and check passed, 2 blocked,
 3 still running (-Wait timed out), 1 anything else.
@@ -30,7 +30,8 @@ param(
     [switch]$Worktree,
     [switch]$Status,
     [switch]$Wait,
-    [double]$Minutes = 30
+    [double]$Minutes = 30,
+    [switch]$SkipProbe      # internal: the -Window parent has already asked Xingchi
 )
 
 # Report errors and exit with a code; don't let a caller's 'Stop' turn them into exceptions.
@@ -154,18 +155,41 @@ if ($Task) {
 }
 Remove-Item (Join-Path $dir 'RESULT'), (Join-Path $dir 'CHECK.txt') -ErrorAction SilentlyContinue
 
+$codexArgs = @('exec', '--skip-git-repo-check', '-C', $work,
+    '-c', 'model_provider=xingchi',
+    '-c', 'model_providers.xingchi.name=Xingchi',
+    '-c', 'model_providers.xingchi.base_url=https://api.xingchiapi.com/v1',
+    '-c', 'model_providers.xingchi.env_key=XINGCHI_API_KEY',
+    '-c', 'model_providers.xingchi.wire_api=responses',
+    '-c', "model_reasoning_effort=$Effort",
+    '-m', 'gpt-6.1-sol')
+
+# Ask once, without retries, before any worker starts. A refusal (401 dead key,
+# 403 client not allowed, 404 model gone) used to look like a worker that did nothing.
+if (-not $SkipProbe) {
+    $out = ('Reply with only: ok' | codex @codexArgs --ephemeral `
+        -c model_providers.xingchi.stream_max_retries=0 `
+        -c model_providers.xingchi.request_max_retries=0 - 2>&1 | ForEach-Object { "$_" }) -join "`n"
+    if ($out -match 'unexpected status (40[134][^\r\n]*)') {
+        $why = "REFUSED: Xingchi answered $($Matches[1])"
+        [IO.File]::WriteAllText((Join-Path $dir 'RESULT'), $why, $utf8)
+        Write-Error "$why`nNo worker was started. Tell the user; do not retry, and do not disguise the client to get around it."
+        exit 1
+    }
+}
+
 if ($Window) {
     # The task is in .relay/, so the new window just continues it.
     # Launch through WMI, not as a child of this shell: agent apps (Antigravity,
     # Codex) run each command in a job object and kill its whole process tree
     # when the command ends, which used to take the relay window with it.
-    $cmd = "powershell -NoExit -ExecutionPolicy Bypass -File `"$PSCommandPath`" -Effort $Effort -MaxLegs $MaxLegs"
+    $cmd = "powershell -NoExit -ExecutionPolicy Bypass -File `"$PSCommandPath`" -Effort $Effort -MaxLegs $MaxLegs -SkipProbe"
     $r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -ErrorAction SilentlyContinue `
         -Arguments @{ CommandLine = $cmd; CurrentDirectory = $work }
     if ($r -and $r.ReturnValue -eq 0) { $id = $r.ProcessId } else {
         Write-Warning 'WMI launch failed; using Start-Process, so the window may close when this shell does.'
         $id = (Start-Process powershell -WorkingDirectory $work -PassThru -ArgumentList @(
-            '-NoExit', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSCommandPath`"", '-Effort', $Effort, '-MaxLegs', $MaxLegs)).Id
+            '-NoExit', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSCommandPath`"", '-Effort', $Effort, '-MaxLegs', $MaxLegs, '-SkipProbe')).Id
     }
     # Say "running" only once the new window has really entered its loop.
     for ($i = 0; $i -lt 30 -and (Get-RelayPid $dir) -ne $id; $i++) { Start-Sleep 1 }
@@ -233,14 +257,7 @@ for ($leg = 1; $leg -le $MaxLegs; $leg++) {
 
     Write-Host "`n===== relay leg $leg / $MaxLegs =====" -ForegroundColor Cyan
     "$PID|leg $leg/$MaxLegs|since $(Get-Date -Format s)" | Set-Content $running
-    $protocol | codex exec --skip-git-repo-check -C $work `
-        -c model_provider=xingchi `
-        -c model_providers.xingchi.name=Xingchi `
-        -c model_providers.xingchi.base_url=https://api.xingchiapi.com/v1 `
-        -c model_providers.xingchi.env_key=XINGCHI_API_KEY `
-        -c model_providers.xingchi.wire_api=responses `
-        -c model_reasoning_effort=$Effort `
-        -m gpt-6.1-sol -
+    $protocol | codex @codexArgs -
 
     if ((Read-Handoff) -eq $before) {
         $stall++

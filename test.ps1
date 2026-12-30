@@ -14,6 +14,7 @@ function Check($name, $ok) {
 # runs $global:onLeg (the "work") and writes $global:plan[leg] as HANDOFF.md
 # ($null = the leg writes nothing).
 function codex {
+    if ($args -contains '--ephemeral') { return $global:probeSays }   # relay's one-off question before a run
     $global:legs++
     $dir = $args[[array]::IndexOf($args, '-C') + 1]
     $global:sawRunning = Get-Content (Join-Path $dir '.relay\RUNNING') -ErrorAction SilentlyContinue
@@ -76,6 +77,12 @@ try {
     Check 'worker says DONE, check fails: exit 1 with its output' ($code -eq 1 -and $LASTEXITCODE -eq 1 -and $report -match 'check: FAILED \(exit=3\)' -and $report -match 'missing.txt not found')
     $code = Invoke-Relay @('STATUS: DONE') @{ Task = 'claims done'; Check = 'Get-Item nope.txt' }
     Check 'a failing cmdlet as the check counts as failed' ($code -eq 1)
+
+    $global:probeSays = 'ERROR: unexpected status 403 Forbidden: official clients only, url: https://x/v1/responses'
+    $code = Invoke-Relay @('STATUS: DONE') @{ Task = 'refused' }
+    $global:probeSays = 'ok'
+    $report = & $relay -Wait 6>&1 | Out-String
+    Check 'a refusal stops before any leg and is reported' ($code -eq 1 -and $global:legs -eq 0 -and $LASTEXITCODE -eq 1 -and $report -match 'FINISHED: REFUSED: .*403 Forbidden: official clients only')
 
     $code = Invoke-Relay @($null, $null, $null) @{ Task = 'task c' }
     Check 'two idle legs stop with exit 1' ($code -eq 1 -and $global:legs -eq 2)

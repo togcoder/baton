@@ -23,7 +23,9 @@ you are the supervisor and you answer for the result:
        relay "<sub-task>" -Check "<PowerShell command>" -Window
 
    It must print `relay: RUNNING ... (pid N)`; anything else means it is NOT
-   running. Add `-Worktree` if you or anyone else will edit this folder
+   running. `REFUSED: Xingchi answered 401/403/404 ...` means a dead key or a
+   client the seller does not accept (since December 2026 it refuses
+   `codex exec`): tell the user, do not retry, never disguise the client. Add `-Worktree` if you or anyone else will edit this folder
    meanwhile: one writer per folder.
 3. Wait, in the relay's folder: `relay -Wait -Minutes 9`, with a command
    timeout above 9 minutes (Claude Code: run it in the background and you are

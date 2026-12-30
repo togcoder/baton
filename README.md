@@ -147,6 +147,12 @@ sát vẫn phải tự đọc diff, xem ảnh và chạy cả bộ test trước
 
 ## Lưu ý
 
+- **Đo ngày 30/12/2026: Xingchi từ chối `codex exec`** (`403`, "chỉ hỗ trợ client
+  lập trình tương tác chính thức"), kể cả bản Codex mới nhất, nên relay hiện
+  không chạy được với Xingchi. Codex mở tương tác và OpenCode vẫn được nhận.
+  Relay hỏi thử một câu trước khi chạy và báo `REFUSED: <lý do>` trong vài giây
+  thay vì để worker đứng im.
+
 - Mỗi leg dùng cấu hình Codex trên máy (`~\.codex\config.toml`). Nếu cấu hình đó
   là `danger-full-access` và không hỏi duyệt thì leg có toàn quyền trên máy.
 - Xingchi chỉ nhận các app lập trình có tên trong danh sách của họ (Codex, Claude
