@@ -111,6 +111,13 @@ try {
     $code = Invoke-Relay @('STATUS: DONE') @{ Task = 'chosen'; Model = 'gpt-6.3-astra' }
     Check '-Model is tried first' ($code -eq 0 -and $global:sawArgs -match 'gpt-6.3-astra#high')
 
+    # opencode hangs after its session died with the model.
+    $global:onLeg = { if ($global:legs -eq 1) { [IO.File]::WriteAllText("$tmp\.relay\HANDOFF.md", "STATUS: IN PROGRESS`nhalf"); $global:gone = 'gpt-6.1-sol'; powershell -NoProfile -Command 'Start-Sleep 90' } }
+    $t = Get-Date
+    $code = Invoke-Relay @($null, 'STATUS: DONE') @{ Task = 'hangs'; QuietMinutes = 0.1 }
+    $global:onLeg = $null; $global:gone = $null
+    Check 'a silent session is closed, the next leg continues on a live model' ($code -eq 0 -and $global:legs -eq 2 -and $global:sawArgs -match 'gpt-6.3-astra#high' -and ((Get-Date) - $t).TotalSeconds -lt 60)
+
     $code = Invoke-Relay @($null, $null, $null) @{ Task = 'task c' }
     Check 'two idle legs stop with exit 1' ($code -eq 1 -and $global:legs -eq 2)
 

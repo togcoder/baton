@@ -8,7 +8,8 @@ When the worker ends, relay runs the -Check command itself and leaves a
 report, so the supervisor judges real output, not the worker's own claim.
 
 Model: gpt-6.1-sol, or whichever model Xingchi serves instead. relay picks one
-that answers before the first leg, and again after a leg that did nothing.
+that answers before the first leg, and again after a leg that did nothing or hung.
+A leg that prints nothing for -QuietMinutes is closed and the next one continues.
 
   relay "sub-task" -Check "python -m pytest -q" -Window   # start a worker, return at once
   relay -Wait -Minutes 30           # block until the worker ends (or time is up), then report
@@ -29,6 +30,7 @@ param(
     [ValidateSet('medium', 'high', 'xhigh', 'max')] [string]$Effort = 'high',
     [int]$MaxLegs = 30,
     [string]$Model,         # try this model first
+    [double]$QuietMinutes = 20,
     [switch]$Window,
     [switch]$Worktree,
     [switch]$Status,
@@ -180,9 +182,23 @@ $env:OPENCODE_CONFIG_CONTENT = '{"providers":{"xingchiapi":{"name":"Xingchi API"
     '"settings":{"baseURL":"https://api.xingchiapi.com/v1","apiKey":"{env:XINGCHI_API_KEY}","transport":"http"},"body":{"store":false},' +
     '"models":{' + $models + '}}}}'
 # --standalone: a private server per leg, so key and config are always current. Prompt comes on stdin.
+# opencode can outlive its session: after a fatal error it still waits for a background job the
+# worker left behind (a web server), forever. So a second thread closes it when it goes quiet.
+$watch = [hashtable]::Synchronized(@{})
 function Invoke-Worker($prompt) {
+    $watch.last = Get-Date; $watch.on = $true; $watch.hung = $false
+    $guard = [PowerShell]::Create().AddScript({
+        param($watch, $me, $limit)
+        while ($watch.on -and ((Get-Date) - $watch.last).TotalMinutes -lt $limit) { Start-Sleep 1 }
+        if (-not $watch.on) { return }
+        $watch.hung = $true
+        Get-CimInstance Win32_Process -Filter "ParentProcessId=$me" | Where-Object Name -ne 'conhost.exe' | ForEach-Object { taskkill /PID $_.ProcessId /T /F }
+    }).AddArgument($watch).AddArgument($PID).AddArgument($QuietMinutes)
+    $guarding = $guard.BeginInvoke()
     Push-Location $work
-    try { $prompt | & $opencode run --standalone --archived --auto -m "xingchiapi/$Model#$Effort" } finally { Pop-Location }
+    try {
+        $prompt | & $opencode run --standalone --archived --auto -m "xingchiapi/$Model#$Effort" 2>&1 | ForEach-Object { $watch.last = Get-Date; "$_" }
+    } finally { Pop-Location; $watch.on = $false; [void]$guard.EndInvoke($guarding); $guard.Dispose() }
 }
 
 # Set $Model to the first candidate that answers one question. Returns '' or why
@@ -192,8 +208,8 @@ function Select-Model {
     $why = @()
     foreach ($m in $candidates) {
         $script:Model = $m
-        $out = Invoke-Worker 'Reply with only: ok' 2>&1 | ForEach-Object { "$_" -replace '\x1b\[[0-9;]*m', '' }
-        if ($LASTEXITCODE -eq 0) { return '' }
+        $out = Invoke-Worker 'Reply with only: ok' | ForEach-Object { $_ -replace '\x1b\[[0-9;]*m', '' }
+        if ($LASTEXITCODE -eq 0 -and -not $watch.hung) { return '' }
         $why += "[$m] " + (($out | Where-Object { $_.Trim() -and $_ -notmatch '^> ' } | Select-Object -Last 3) -join ' ')
     }
     'REFUSED: ' + ($why -join ' ')
@@ -214,14 +230,14 @@ if ($Window) {
     # Codex) run each command in a job object and kill its whole process tree
     # when the command ends, which used to take the relay window with it.
     # No -NoExit: the window closes itself when the relay ends; the report stays in .relay/.
-    $cmd = "powershell -NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" -Effort $Effort -MaxLegs $MaxLegs -Model $Model -SkipProbe"
+    $cmd = "powershell -NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" -Effort $Effort -MaxLegs $MaxLegs -Model $Model -QuietMinutes $QuietMinutes -SkipProbe"
     $r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -ErrorAction SilentlyContinue `
         -Arguments @{ CommandLine = $cmd; CurrentDirectory = $work
             ProcessStartupInformation = New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @{ ShowWindow = [uint16]7 } }   # 7: minimized, keeps focus where it is
     if ($r -and $r.ReturnValue -eq 0) { $id = $r.ProcessId } else {
         Write-Warning 'WMI launch failed; using Start-Process, so the window may close when this shell does.'
         $id = (Start-Process powershell -WorkingDirectory $work -PassThru -WindowStyle Minimized -ArgumentList @(
-            '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSCommandPath`"", '-Effort', $Effort, '-MaxLegs', $MaxLegs, '-Model', $Model, '-SkipProbe')).Id
+            '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSCommandPath`"", '-Effort', $Effort, '-MaxLegs', $MaxLegs, '-Model', $Model, '-QuietMinutes', $QuietMinutes, '-SkipProbe')).Id
     }
     # Say "running" only once the new window has really entered its loop.
     for ($i = 0; $i -lt 30 -and (Get-RelayPid $dir) -ne $id; $i++) { Start-Sleep 1 }
@@ -245,6 +261,7 @@ You are a worker leg of a relay, doing one sub-task for a supervising agent who 
 - Also run the tests of code that depends on what you changed, not only the check.
 - Look at every screenshot or image you make (open it with your image viewing tool) before you claim anything about it.
 - Call a failure pre-existing or unrelated only after showing it also fails at the commit in .relay/BASE.
+- Stop every background process you start (a web server, a watcher) as soon as you are done with it: the session cannot end while one runs.
 - gh and git work directly in this shell; no proxy tricks needed.
 - You are already inside relay: never run `relay` yourself.
 - Before you finish, list under "Done when" in HANDOFF.md each requirement of TASK.md with its evidence (file, command and result). No evidence, not done.
@@ -293,8 +310,10 @@ for ($leg = 1; $leg -le $MaxLegs; $leg++) {
     if (((Read-Text $modelsFile) -split "`r?`n")[-1] -ne $Model) { Add-Content $modelsFile $Model }
     Invoke-Worker $protocol
 
-    if ((Read-Handoff) -eq $before) {
-        $stall++
+    $hung = $watch.hung
+    if ($hung) { Write-Host "relay: no output for $QuietMinutes minutes, closed this session" -ForegroundColor Yellow }
+    if ($hung -or (Read-Handoff) -eq $before) {
+        if ((Read-Handoff) -eq $before) { $stall++ } else { $stall = 0 }
         if ($stall -ge 2) { Stop-Relay 'STALLED: 2 legs in a row changed nothing' }
         if (-not $NoPause) { Start-Sleep 15 }      # likely a network/gateway hiccup; give it a moment
         $why = Select-Model                         # or the model was swapped, or the key died
