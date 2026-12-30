@@ -239,7 +239,7 @@ You are a worker leg of a relay, doing one sub-task for a supervising agent who 
 - After every meaningful step (files changed, test run, commit, decision), rewrite .relay/HANDOFF.md: done, next (concrete), gotchas. At most 40 lines.
 - Write every text file as UTF-8. Windows PowerShell 5.1 Set-Content, Out-File and > write ANSI or UTF-16 and turn Vietnamese into "?": use -Encoding utf8 or [IO.File]::WriteAllText.
 - In a git repo, commit each working checkpoint.
-- If .relay/CHECK_CMD exists, it is the acceptance check (a PowerShell command). It must pass, but passing it alone is not done.
+- If .relay/CHECK_CMD exists, it is the acceptance check (a PowerShell command). It must pass, but passing it alone is not done. Never edit the files it runs unless TASK.md says so: put extra tests in new files.
 - Also run the tests of code that depends on what you changed, not only the check.
 - Look at every screenshot or image you make (open it with your image viewing tool) before you claim anything about it.
 - Call a failure pre-existing or unrelated only after showing it also fails at the commit in .relay/BASE.
