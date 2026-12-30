@@ -37,12 +37,14 @@ A job of 130 separate steps, deliberately longer than one session allows, run on
 Baton works best with two roles. A capable agent, such as Claude Code or Codex, splits the job and reviews the results. A cheaper worker does the long middle part.
 
 ```mermaid
-flowchart LR
-  A[You] -->|ask for it| B[Supervisor agent]
-  B -->|sub-task and check| C[relay]
-  C --> D[Session 1] -->|HANDOFF.md| E[Session 2] --> F{Your check}
-  F -->|report| B
-  B -->|accept, or send back with notes| C
+flowchart TD
+  A[You ask for a job] --> B[Supervisor agent]
+  B -->|sub-task and check| C[Worker, session 1]
+  C -->|HANDOFF.md| D[Worker, session 2]
+  D --> E{Your check}
+  E -->|report| F[Supervisor reads the diff]
+  F -->|not right: notes| B
+  F -->|right| G[Accepted]
 ```
 
 The installer adds a short [rule](relay-rule.md) to the agents on your machine: Codex, Claude Code, OpenCode, Antigravity and DeepSeek Harness. They delegate only when you ask them to. Otherwise they do the work themselves.
