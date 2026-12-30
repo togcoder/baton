@@ -160,9 +160,10 @@ sát vẫn phải tự đọc diff, xem ảnh và chạy cả bộ test trước
 - Key lưu sẵn trong OpenCode (`opencode auth list`, mục "Xingchi API") được ưu tiên
   hơn `XINGCHI_API_KEY`. Đổi key mà vẫn báo `Invalid API key` thì gỡ mục đó:
   `opencode auth logout xingchiapi`.
-- Xingchi chỉ nhận các app lập trình có tên trong danh sách của họ (Codex, Claude
-  Code, OpenCode, DeepSeek Harness, Cline, Kilo, Roo…). Gọi thẳng bằng script sẽ bị
-  từ chối (`403 client_not_allowed`). Antigravity không có trong danh sách đó.
+- **Antigravity và DeepSeek Harness không gọi thẳng Xingchi được** (`403
+  client_not_allowed`, đo ngày 30/12/2026, DSH cả 0.3.0 lẫn 0.4.0). Trong hai app đó,
+  chọn một model khác làm agent chính, rồi bảo nó "giao cho xingchi": nó gọi relay,
+  và worker OpenCode làm việc với Xingchi.
 
 ## Kiểm tra
 
