@@ -73,7 +73,7 @@ relay -Wait
 | Lệnh | Ý nghĩa |
 |---|---|
 | `relay "việc"` | Chạy ngay trong cửa sổ hiện tại |
-| `relay "việc" -Window` | Mở cửa sổ riêng, trả về ngay (agent nên dùng cách này) |
+| `relay "việc" -Window` | Chạy trong cửa sổ riêng thu nhỏ, trả về ngay (agent nên dùng cách này). Xong thì cửa sổ tự đóng |
 | `-Check "lệnh"` | Lệnh PowerShell chứng minh việc xong. Worker phải làm nó qua; relay tự chạy lại khi worker báo xong |
 | `relay -Wait -Minutes 30` | Chờ worker xong (tối đa 30 phút) rồi in báo cáo. Mã thoát: 0 xong và kiểm đạt, 2 bị chặn, 3 vẫn đang chạy, 1 còn lại |
 | `relay -Status` | In báo cáo ngay, không chờ |
@@ -127,7 +127,7 @@ mới đã thật sự vào vòng lặp, và ghi pid vào `.relay\RUNNING` để
   qua `.git\info\exclude`, không đụng `.gitignore` của bạn.
 - OpenCode tự lưu mỗi phiên vào dữ liệu của nó (`~\.local\share\opencode`). Relay
   tạo phiên ở dạng lưu trữ (archived) nên danh sách phiên của bạn không bị đầy.
-- Với `-Window`: một cửa sổ PowerShell còn mở sau khi xong, tự đóng.
+- Với `-Window`: không để lại cửa sổ nào, nó tự đóng khi relay kết thúc.
 
 ## Worker giỏi gì, yếu gì
 

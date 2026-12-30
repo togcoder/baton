@@ -123,7 +123,7 @@ if ($Worktree) {
     if (-not $Task) { Write-Error '-Worktree needs a task.'; exit 1 }
     $root = git rev-parse --show-toplevel 2>$null
     if ($LASTEXITCODE -ne 0) { Write-Error '-Worktree needs a git repo with at least one commit.'; exit 1 }
-    $branch = 'relay-' + (Get-Date -Format 'MMdd-HHmmss')
+    $branch = 'relay-' + (Get-Date -Format 'MMdd-HHmmss-fff')
     $work = Join-Path (Split-Path $root) ((Split-Path $root -Leaf) + '-' + $branch)
     git worktree add -q $work -b $branch
     if ($LASTEXITCODE -ne 0) { exit 1 }
@@ -213,13 +213,15 @@ if ($Window) {
     # Launch through WMI, not as a child of this shell: agent apps (Antigravity,
     # Codex) run each command in a job object and kill its whole process tree
     # when the command ends, which used to take the relay window with it.
-    $cmd = "powershell -NoExit -ExecutionPolicy Bypass -File `"$PSCommandPath`" -Effort $Effort -MaxLegs $MaxLegs -Model $Model -SkipProbe"
+    # No -NoExit: the window closes itself when the relay ends; the report stays in .relay/.
+    $cmd = "powershell -NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" -Effort $Effort -MaxLegs $MaxLegs -Model $Model -SkipProbe"
     $r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -ErrorAction SilentlyContinue `
-        -Arguments @{ CommandLine = $cmd; CurrentDirectory = $work }
+        -Arguments @{ CommandLine = $cmd; CurrentDirectory = $work
+            ProcessStartupInformation = New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @{ ShowWindow = [uint16]7 } }   # 7: minimized, keeps focus where it is
     if ($r -and $r.ReturnValue -eq 0) { $id = $r.ProcessId } else {
         Write-Warning 'WMI launch failed; using Start-Process, so the window may close when this shell does.'
-        $id = (Start-Process powershell -WorkingDirectory $work -PassThru -ArgumentList @(
-            '-NoExit', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSCommandPath`"", '-Effort', $Effort, '-MaxLegs', $MaxLegs, '-Model', $Model, '-SkipProbe')).Id
+        $id = (Start-Process powershell -WorkingDirectory $work -PassThru -WindowStyle Minimized -ArgumentList @(
+            '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSCommandPath`"", '-Effort', $Effort, '-MaxLegs', $MaxLegs, '-Model', $Model, '-SkipProbe')).Id
     }
     # Say "running" only once the new window has really entered its loop.
     for ($i = 0; $i -lt 30 -and (Get-RelayPid $dir) -ne $id; $i++) { Start-Sleep 1 }
