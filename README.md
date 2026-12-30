@@ -81,6 +81,7 @@ relay -Wait
 | `relay .\viec.md` | Lấy mô tả việc từ file |
 | `relay` | Chạy tiếp việc đang dở trong thư mục này |
 | `-Effort xhigh` | Mức suy nghĩ: `medium`, `high` (mặc định), `xhigh`, `max` |
+| `-Model gpt-6.3-astra` | Thử model này trước. Bình thường không cần, relay tự chọn |
 
 Báo cáo gồm: đang chạy hay đã xong (`DONE`, `BLOCKED: <câu hỏi>`, `STALLED`,
 `MAXLEGS`, `REFUSED: <lý do Xingchi từ chối>`), kết quả lệnh kiểm tra kèm output nếu trượt, các commit và diffstat
@@ -155,6 +156,12 @@ sát vẫn phải tự đọc diff, xem ảnh và chạy cả bộ test trước
 - **Rủi ro:** relay là chạy tự động, còn thông báo của Xingchi nói "tương tác". Họ có
   thể chặn tiếp. Trước khi chạy, relay hỏi thử một câu; bị từ chối thì báo
   `REFUSED: <lý do>` trong vài giây thay vì để worker đứng im.
+- **Xingchi đổi model (Sol, Astra hay tên mới):** relay thử lần lượt `gpt-6.1-sol`,
+  `gpt-6.3-astra`, rồi các model Xingchi liệt kê cho key, và dùng model đầu tiên trả
+  lời. Nếu model biến mất giữa chừng, leg sau tự chọn lại và làm tiếp từ
+  `HANDOFF.md`. Báo cáo ghi rõ `model:` nào đã làm. Không model nào trả lời thì báo
+  `REFUSED` kèm lý do của từng model. Nếu Xingchi tráo model mà vẫn giữ tên cũ thì
+  relay không biết được; lệnh kiểm và việc duyệt vẫn là chốt chặn.
 - Worker chạy với `--auto`: OpenCode tự duyệt mọi thao tác không bị cấm rõ trong cấu
   hình, nên worker gần như có toàn quyền trên máy.
 - Key lưu sẵn trong OpenCode (`opencode auth list`, mục "Xingchi API") được ưu tiên

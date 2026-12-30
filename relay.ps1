@@ -1,12 +1,14 @@
 <#
-relay - hand one bounded sub-task to a Xingchi worker (gpt-6.1-sol, through
-`opencode run`) and report back to the supervising agent.
+relay - hand one bounded sub-task to a Xingchi worker (through `opencode run`) and report back to the supervising agent.
 
 Xingchi cuts every session off at about 100 requests (near the cap it stops
 returning tool calls, with no error). relay chains fresh sessions ("legs"):
 each leg keeps .relay/HANDOFF.md current and the next one continues from it.
 When the worker ends, relay runs the -Check command itself and leaves a
 report, so the supervisor judges real output, not the worker's own claim.
+
+Model: gpt-6.1-sol, or whichever model Xingchi serves instead. relay picks one
+that answers before the first leg, and again after a leg that did nothing.
 
   relay "sub-task" -Check "python -m pytest -q" -Window   # start a worker, return at once
   relay -Wait -Minutes 30           # block until the worker ends (or time is up), then report
@@ -26,12 +28,14 @@ param(
     [string]$Check,
     [ValidateSet('medium', 'high', 'xhigh', 'max')] [string]$Effort = 'high',
     [int]$MaxLegs = 30,
+    [string]$Model,         # try this model first
     [switch]$Window,
     [switch]$Worktree,
     [switch]$Status,
     [switch]$Wait,
     [double]$Minutes = 30,
-    [switch]$SkipProbe      # internal: the -Window parent has already asked Xingchi
+    [switch]$SkipProbe,     # internal: the -Window parent has already asked Xingchi
+    [switch]$NoPause        # internal: test.ps1
 )
 
 # Report errors and exit with a code; don't let a caller's 'Stop' turn them into exceptions.
@@ -41,7 +45,8 @@ try { [Console]::OutputEncoding = $utf8 } catch {}  # show Vietnamese output
 
 # Files in .relay/: TASK.md, HANDOFF.md, RUNNING ("<pid>|leg N/M|<time>" while a
 # loop runs), RESULT (how the last run ended), BASE (commit the sub-task started
-# from), CHECK_CMD (the -Check command), CHECK.txt (its exit code and output).
+# from), CHECK_CMD (the -Check command), CHECK.txt (its exit code and output),
+# MODELS (the models that worked on this sub-task, in order).
 function Get-RelayPid($d) {
     $file = Join-Path $d 'RUNNING'
     if (-not (Test-Path $file)) { return $null }
@@ -71,6 +76,8 @@ function Show-Report($d) {
     elseif ($result) { Write-Host "relay: FINISHED: $result" }
     else { Write-Host 'relay: NOT running, and no result (never started, or killed)' }
 
+    $used = Read-Text (Join-Path $d 'MODELS')
+    if ($used) { Write-Host "model: $($used -split "`r?`n" -join ', then ')" }
     $cmd = Read-Text (Join-Path $d 'CHECK_CMD')
     $check = Read-Text (Join-Path $d 'CHECK.txt')
     if ($check) {
@@ -146,7 +153,7 @@ if ($LASTEXITCODE -eq 0 -and $exclude -and -not (Select-String -Quiet -SimpleMat
 if ($Task) {
     # New sub-task: fresh handoff, base commit for the report, its own check.
     [IO.File]::WriteAllText($taskFile, $Task, $utf8)
-    Remove-Item (Join-Path $dir 'HANDOFF.md'), (Join-Path $dir 'BASE'), (Join-Path $dir 'CHECK_CMD') -ErrorAction SilentlyContinue
+    Remove-Item (Join-Path $dir 'HANDOFF.md'), (Join-Path $dir 'BASE'), (Join-Path $dir 'CHECK_CMD'), (Join-Path $dir 'MODELS') -ErrorAction SilentlyContinue
     $head = git -C $work rev-parse HEAD 2>$null
     if ($LASTEXITCODE -eq 0) { [IO.File]::WriteAllText((Join-Path $dir 'BASE'), $head, $utf8) }
     if ($Check) { [IO.File]::WriteAllText((Join-Path $dir 'CHECK_CMD'), $Check, $utf8) }
@@ -159,26 +166,42 @@ Remove-Item (Join-Path $dir 'RESULT'), (Join-Path $dir 'CHECK.txt') -ErrorAction
 $opencode = if (Get-Command opencode -ErrorAction SilentlyContinue) { 'opencode' }
             else { "$env:LOCALAPPDATA\Programs\ai.opencode.desktop\opencode-cli.exe" }   # the desktop app's own CLI
 if (-not (Get-Command $opencode -ErrorAction SilentlyContinue)) { Write-Error 'opencode not found. Install it from https://opencode.ai'; exit 1 }
+# Xingchi may swap the model it serves (Sol, Astra, a new one), so keep a list to
+# try. Listed names end up on a command line: accept plain ones only.
+$listed = try { (Invoke-RestMethod 'https://api.xingchiapi.com/v1/models' -TimeoutSec 20 -Headers @{ Authorization = "Bearer $env:XINGCHI_API_KEY" }).data.id } catch {}
+$candidates = @(@($Model, 'gpt-6.1-sol', 'gpt-6.3-astra') + $listed | Where-Object { $_ -match '^[\w.-]+$' } | Select-Object -Unique)
+$Model = $candidates[0]
 # Carry the provider along, so this does not depend on the user's opencode config.
-$env:OPENCODE_CONFIG_CONTENT = @'
-{"providers":{"xingchiapi":{"name":"Xingchi API","package":"@opencode/ai/providers/openai/responses",
-"settings":{"baseURL":"https://api.xingchiapi.com/v1","apiKey":"{env:XINGCHI_API_KEY}","transport":"http"},"body":{"store":false},
-"models":{"gpt-6.1-sol":{"name":"GPT-6.1 Sol","limit":{"context":1050000,"output":128000},
-"capabilities":{"tools":true,"input":["text","image"],"output":["text"],"temperature":false,
-"reasoning":{"supported":true,"effort":["low","medium","high","xhigh","max"]}}}}}}}
-'@
+$models = ($candidates | ForEach-Object {
+    '"' + $_ + '":{"name":"' + $_ + '","limit":{"context":1050000,"output":128000},"capabilities":{"tools":true,"input":["text","image"],' +
+    '"output":["text"],"temperature":false,"reasoning":{"supported":true,"effort":["low","medium","high","xhigh","max"]}}}'
+}) -join ','
+$env:OPENCODE_CONFIG_CONTENT = '{"providers":{"xingchiapi":{"name":"Xingchi API","package":"@opencode/ai/providers/openai/responses",' +
+    '"settings":{"baseURL":"https://api.xingchiapi.com/v1","apiKey":"{env:XINGCHI_API_KEY}","transport":"http"},"body":{"store":false},' +
+    '"models":{' + $models + '}}}}'
 # --standalone: a private server per leg, so key and config are always current. Prompt comes on stdin.
 function Invoke-Worker($prompt) {
     Push-Location $work
-    try { $prompt | & $opencode run --standalone --archived --auto -m "xingchiapi/gpt-6.1-sol#$Effort" } finally { Pop-Location }
+    try { $prompt | & $opencode run --standalone --archived --auto -m "xingchiapi/$Model#$Effort" } finally { Pop-Location }
 }
 
-# Ask once before any worker starts. A refusal (dead key, client not allowed,
-# model gone) used to look like a worker that did nothing.
+# Set $Model to the first candidate that answers one question. Returns '' or why
+# Xingchi refused each (dead key, client not allowed, model gone): without this a
+# refusal looks like a worker that did nothing.
+function Select-Model {
+    $why = @()
+    foreach ($m in $candidates) {
+        $script:Model = $m
+        $out = Invoke-Worker 'Reply with only: ok' 2>&1 | ForEach-Object { "$_" -replace '\x1b\[[0-9;]*m', '' }
+        if ($LASTEXITCODE -eq 0) { return '' }
+        $why += "[$m] " + (($out | Where-Object { $_.Trim() -and $_ -notmatch '^> ' } | Select-Object -Last 3) -join ' ')
+    }
+    'REFUSED: ' + ($why -join ' ')
+}
+
 if (-not $SkipProbe) {
-    $out = Invoke-Worker 'Reply with only: ok' 2>&1 | ForEach-Object { "$_" -replace '\x1b\[[0-9;]*m', '' }
-    if ($LASTEXITCODE -ne 0) {
-        $why = 'REFUSED: ' + (($out | Where-Object { $_.Trim() -and $_ -notmatch '^> ' } | Select-Object -Last 3) -join ' ')
+    $why = Select-Model
+    if ($why) {
         [IO.File]::WriteAllText((Join-Path $dir 'RESULT'), $why, $utf8)
         Write-Error "$why`nNo worker was started. If this is about the key or the client, tell the user: do not retry, and do not disguise the client."
         exit 1
@@ -190,13 +213,13 @@ if ($Window) {
     # Launch through WMI, not as a child of this shell: agent apps (Antigravity,
     # Codex) run each command in a job object and kill its whole process tree
     # when the command ends, which used to take the relay window with it.
-    $cmd = "powershell -NoExit -ExecutionPolicy Bypass -File `"$PSCommandPath`" -Effort $Effort -MaxLegs $MaxLegs -SkipProbe"
+    $cmd = "powershell -NoExit -ExecutionPolicy Bypass -File `"$PSCommandPath`" -Effort $Effort -MaxLegs $MaxLegs -Model $Model -SkipProbe"
     $r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -ErrorAction SilentlyContinue `
         -Arguments @{ CommandLine = $cmd; CurrentDirectory = $work }
     if ($r -and $r.ReturnValue -eq 0) { $id = $r.ProcessId } else {
         Write-Warning 'WMI launch failed; using Start-Process, so the window may close when this shell does.'
         $id = (Start-Process powershell -WorkingDirectory $work -PassThru -ArgumentList @(
-            '-NoExit', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSCommandPath`"", '-Effort', $Effort, '-MaxLegs', $MaxLegs, '-SkipProbe')).Id
+            '-NoExit', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSCommandPath`"", '-Effort', $Effort, '-MaxLegs', $MaxLegs, '-Model', $Model, '-SkipProbe')).Id
     }
     # Say "running" only once the new window has really entered its loop.
     for ($i = 0; $i -lt 30 -and (Get-RelayPid $dir) -ne $id; $i++) { Start-Sleep 1 }
@@ -263,13 +286,17 @@ for ($leg = 1; $leg -le $MaxLegs; $leg++) {
     if ($first -match '^STATUS:\s*(BLOCKED.*)') { Stop-Relay $Matches[1] }
 
     Write-Host "`n===== relay leg $leg / $MaxLegs =====" -ForegroundColor Cyan
-    "$PID|leg $leg/$MaxLegs|since $(Get-Date -Format s)" | Set-Content $running
+    "$PID|leg $leg/$MaxLegs on $Model|since $(Get-Date -Format s)" | Set-Content $running
+    $modelsFile = Join-Path $dir 'MODELS'
+    if (((Read-Text $modelsFile) -split "`r?`n")[-1] -ne $Model) { Add-Content $modelsFile $Model }
     Invoke-Worker $protocol
 
     if ((Read-Handoff) -eq $before) {
         $stall++
         if ($stall -ge 2) { Stop-Relay 'STALLED: 2 legs in a row changed nothing' }
-        Start-Sleep 15      # likely a network/gateway hiccup; give it a moment
+        if (-not $NoPause) { Start-Sleep 15 }      # likely a network/gateway hiccup; give it a moment
+        $why = Select-Model                         # or the model was swapped, or the key died
+        if ($why) { Stop-Relay $why }
     } else { $stall = 0 }
 }
 Stop-Relay "MAXLEGS: $MaxLegs legs without STATUS: DONE"

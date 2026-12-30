@@ -16,6 +16,10 @@ function Check($name, $ok) {
 function opencode {
     $prompt = "$input"
     $global:LASTEXITCODE = 0
+    if ($global:gone -and "$args" -match $global:gone) {     # Xingchi no longer serves this model
+        $global:LASTEXITCODE = 1; if ($prompt -ne 'Reply with only: ok') { $global:legs++ }
+        return "Error: Model `"$global:gone`" is not supported by any configured account in this group"
+    }
     if ($prompt -eq 'Reply with only: ok') {                # relay's one question before a run
         if ($global:refuse) { $global:LASTEXITCODE = 1; return '> build', "$([char]27)[91mError: $([char]27)[0m$global:refuse" }
         return 'ok'
@@ -27,9 +31,10 @@ function opencode {
     $text = $global:plan[$global:legs - 1]
     if ($text) { [IO.File]::WriteAllText((Join-Path $dir '.relay\HANDOFF.md'), $text) }
 }
+function Invoke-RestMethod { [pscustomobject]@{ data = @($global:listed | ForEach-Object { [pscustomobject]@{ id = $_ } }) } }   # Xingchi's /v1/models
 function Invoke-Relay($plan, [hashtable]$relayArgs) {
     $global:plan = $plan; $global:legs = 0
-    & $relay @relayArgs *> $null
+    & $relay @relayArgs -NoPause *> $null
     $LASTEXITCODE
 }
 
@@ -88,7 +93,23 @@ try {
     $code = Invoke-Relay @('STATUS: DONE') @{ Task = 'refused' }
     $global:refuse = $null
     $report = & $relay -Wait 6>&1 | Out-String
-    Check 'a refusal stops before any leg and is reported' ($code -eq 1 -and $global:legs -eq 0 -and $LASTEXITCODE -eq 1 -and $report -match 'FINISHED: REFUSED: Error: official clients only')
+    Check 'a refusal stops before any leg and is reported' ($code -eq 1 -and $global:legs -eq 0 -and $LASTEXITCODE -eq 1 -and $report -match 'FINISHED: REFUSED: \[gpt-6.1-sol\] Error: official clients only')
+
+    # Xingchi swaps the model it serves.
+    $global:gone = 'gpt-6.1-sol'
+    $code = Invoke-Relay @('STATUS: DONE') @{ Task = 'Sol gone' }
+    Check 'Sol gone before the start: Astra does the work' ($code -eq 0 -and $global:legs -eq 1 -and $global:sawArgs -match 'xingchiapi/gpt-6.3-astra#high')
+    $global:gone = 'sol|astra'; $global:listed = 'gpt-7-nova', 'bad" -name'
+    $code = Invoke-Relay @('STATUS: DONE') @{ Task = 'both gone' }
+    Check 'both gone: a model Xingchi lists does the work' ($code -eq 0 -and $global:sawArgs -match 'xingchiapi/gpt-7-nova#high')
+    $global:gone = $null; $global:listed = $null
+    $global:onLeg = { $global:gone = 'gpt-6.1-sol' }         # leg 1 works on Sol, then Sol disappears
+    $code = Invoke-Relay @("STATUS: IN PROGRESS`nhalf", $null, 'STATUS: DONE') @{ Task = 'swap midway' }
+    $global:onLeg = $null; $global:gone = $null
+    $report = & $relay -Wait 6>&1 | Out-String
+    Check 'Sol gone midway: next leg continues on Astra, report names both' ($code -eq 0 -and $global:legs -eq 3 -and $report -match 'model: gpt-6.1-sol, then gpt-6.3-astra')
+    $code = Invoke-Relay @('STATUS: DONE') @{ Task = 'chosen'; Model = 'gpt-6.3-astra' }
+    Check '-Model is tried first' ($code -eq 0 -and $global:sawArgs -match 'gpt-6.3-astra#high')
 
     $code = Invoke-Relay @($null, $null, $null) @{ Task = 'task c' }
     Check 'two idle legs stop with exit 1' ($code -eq 1 -and $global:legs -eq 2)
