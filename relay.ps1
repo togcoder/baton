@@ -7,8 +7,9 @@ each leg keeps .relay/HANDOFF.md current and the next one continues from it.
 When the worker ends, relay runs the -Check command itself and leaves a
 report, so the supervisor judges real output, not the worker's own claim.
 
-Model: gpt-6.1-sol, or whichever model Xingchi serves instead. relay picks one
-that answers before the first leg, and again after a leg that did nothing or hung.
+Model: gpt-6.1-sol, or whichever model Xingchi serves instead, from the list that
+Codex itself keeps. relay never sends Xingchi a test question: it bans keys for
+that. If the model is withdrawn, the next leg continues on the one now served.
 A leg that records nothing for -QuietMinutes is closed and the next one continues.
 
 Workers run in their own Codex (~/.relay/cli) with their own home (~/.relay/codex),
@@ -39,7 +40,7 @@ param(
     [switch]$Status,
     [switch]$Wait,
     [double]$Minutes = 30,
-    [switch]$SkipProbe,     # internal: the -Window parent has already asked Xingchi
+    [switch]$InWindow,      # internal: this is the relay's own window, show Codex in it
     [switch]$NoPause        # internal: test.ps1
 )
 
@@ -78,7 +79,10 @@ function Show-Report($d) {
     $result = Read-Text (Join-Path $d 'RESULT')
     if ($id) { Write-Host "relay: RUNNING (pid $id, $(((Read-Text (Join-Path $d 'RUNNING')) -split '\|')[1..2] -join ', '))" }
     elseif ($result -eq 'DONE') { Write-Host 'relay: FINISHED: worker says DONE. That proves only the check below; review the diff against TASK.md.' }
-    elseif ($result) { Write-Host "relay: FINISHED: $result" }
+    elseif ($result) {
+        Write-Host "relay: FINISHED: $result"
+        if ($result -like 'REFUSED*') { Write-Host 'Tell the user what Xingchi said. Do not retry, and do not disguise the client. If it asks for a newer Codex, install.ps1 brings the workers one.' }
+    }
     else { Write-Host 'relay: NOT running, and no result (never started, or killed)' }
 
     $used = Read-Text (Join-Path $d 'MODELS')
@@ -202,7 +206,7 @@ foreach ($root in @($work, $(if ($common) { Split-Path $common })) | Where-Objec
 function Invoke-Worker($prompt, $level = $Effort) {
     $script:failed = ''; $script:hung = $false
     $mark = 'relay-' + [guid]::NewGuid().ToString('N').Substring(0, 12)    # finds this session's file among parallel ones
-    $show = if ($SkipProbe) { @{ NoNewWindow = $true } } else { @{ WindowStyle = 'Minimized' } }   # a relay window shows Codex in itself
+    $show = if ($InWindow) { @{ NoNewWindow = $true } } else { @{ WindowStyle = 'Minimized' } }   # a relay window shows Codex in itself
     $began = $last = Get-Date
     # Agent apps give their commands TERM=dumb, and Codex then stops to ask "Continue anyway?";
     # its window is a real console, so drop that. Put both back: this may be the user's own shell.
@@ -238,32 +242,18 @@ function Invoke-Worker($prompt, $level = $Effort) {
     } finally { taskkill /PID $p.Id /T /F 2>&1 | Out-Null }
 }
 
-# Set $Model to the first one that answers a question. Returns '' or why Xingchi
-# refused each (dead key, client not allowed, model gone): without this a refusal
-# looks like a worker that did nothing. Xingchi swaps the model it serves (Sol,
-# Astra, a new one), so ask for its list each time: listed models first, ours in
-# order of preference. Names end up on a command line: accept plain ones only.
+# Set $Model to one Xingchi serves, or to nothing if every known one has failed.
+# Codex saves Xingchi's list at the start of each session, so after a leg that
+# failed on a withdrawn model (Xingchi swaps Sol, Astra and others) the list names
+# the new one. Names end up on a command line: accept plain ones only.
+$gone = @()
 function Select-Model {
-    $listed = try { (Invoke-RestMethod 'https://api.xingchiapi.com/v1/models' -TimeoutSec 20 -Headers @{ Authorization = "Bearer $env:XINGCHI_API_KEY" }).data.id } catch {}
+    $listed = try { (Read-Text "$codexHome\models_cache.json" | ConvertFrom-Json).models.slug } catch {}
     $wanted = @($Model, 'gpt-6.1-sol', 'gpt-6.3-astra')
-    $why = @()
-    foreach ($m in @(@($wanted | Where-Object { $_ -in $listed }) + $listed + $wanted | Where-Object { $_ -match '^[\w.-]+$' } | Select-Object -Unique)) {
-        $script:Model = $m
-        Invoke-Worker 'Reply with only: ok' 'low'
-        if (-not $failed -and -not $hung) { return '' }
-        $why += "[$m] $(if ($hung) { 'no answer' } else { $failed })"
-    }
-    'REFUSED: ' + ($why -join ' ')
+    $script:Model = @(@($wanted | Where-Object { $_ -in $listed }) + $listed + $wanted) |
+        Where-Object { $_ -match '^[\w.-]+$' -and $_ -notin $gone } | Select-Object -First 1
 }
-
-if (-not $SkipProbe) {
-    $why = Select-Model
-    if ($why) {
-        [IO.File]::WriteAllText((Join-Path $dir 'RESULT'), $why, $utf8)
-        Write-Error "$why`nNo worker was started. If this is about the key or the client, tell the user: do not retry, and do not disguise the client. Running install.ps1 again brings the workers the newest Codex."
-        exit 1
-    }
-}
+Select-Model
 
 if ($Window) {
     # The task is in .relay/, so the new window just continues it.
@@ -271,14 +261,14 @@ if ($Window) {
     # Codex) run each command in a job object and kill its whole process tree
     # when the command ends, which used to take the relay window with it.
     # No -NoExit: the window closes itself when the relay ends; the report stays in .relay/.
-    $cmd = "powershell -NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" -Effort $Effort -MaxLegs $MaxLegs -Model $Model -QuietMinutes $QuietMinutes -SkipProbe"
+    $cmd = "powershell -NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" -Effort $Effort -MaxLegs $MaxLegs -Model $Model -QuietMinutes $QuietMinutes -InWindow"
     $r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -ErrorAction SilentlyContinue `
         -Arguments @{ CommandLine = $cmd; CurrentDirectory = $work
             ProcessStartupInformation = New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @{ ShowWindow = [uint16]7 } }   # 7: minimized, keeps focus where it is
     if ($r -and $r.ReturnValue -eq 0) { $id = $r.ProcessId } else {
         Write-Warning 'WMI launch failed; using Start-Process, so the window may close when this shell does.'
         $id = (Start-Process powershell -WorkingDirectory $work -PassThru -WindowStyle Minimized -ArgumentList @(
-            '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSCommandPath`"", '-Effort', $Effort, '-MaxLegs', $MaxLegs, '-Model', $Model, '-QuietMinutes', $QuietMinutes, '-SkipProbe')).Id
+            '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSCommandPath`"", '-Effort', $Effort, '-MaxLegs', $MaxLegs, '-Model', $Model, '-QuietMinutes', $QuietMinutes, '-InWindow')).Id
     }
     # Say "running" only once the new window has really entered its loop.
     for ($i = 0; $i -lt 30 -and (Get-RelayPid $dir) -ne $id; $i++) { Start-Sleep 1 }
@@ -336,7 +326,7 @@ function Stop-Relay($result) {
     exit (Get-ExitCode $dir)
 }
 
-$stall = 0
+$stall = 0; $refusals = @()
 "$PID|starting|$(Get-Date -Format s)" | Set-Content $running
 try {
 for ($leg = 1; $leg -le $MaxLegs; $leg++) {
@@ -354,13 +344,18 @@ for ($leg = 1; $leg -le $MaxLegs; $leg++) {
 
     if ($hung) { Write-Host "relay: nothing recorded for $QuietMinutes minutes, closed this session" -ForegroundColor Yellow }
     if ($failed) { Write-Host "relay: $failed" -ForegroundColor Yellow }
-    if ($hung -or $failed -or (Read-Handoff) -eq $before) {
+    $ended = (Read-Handoff) -match '^\uFEFF?STATUS:\s*(DONE|BLOCKED)'
+    if (-not $ended -and $failed -match 'status 40[13]') { Stop-Relay "REFUSED: [$Model] $failed" }    # dead key, or client not allowed
+    if (-not $ended -and $failed -match 'status 404|not supported') {
+        $gone += $Model; $refusals += "[$Model] $failed"
+        Select-Model
+        if (-not $Model) { Stop-Relay ('REFUSED: ' + ($refusals -join ' ')) }
+    } elseif ($hung -or $failed -or (Read-Handoff) -eq $before) {
         if ((Read-Handoff) -eq $before) { $stall++ } else { $stall = 0 }
-        if ($stall -ge 2) { Stop-Relay 'STALLED: 2 legs in a row changed nothing' }
+        if ($stall -ge 2) { Stop-Relay "STALLED: 2 legs in a row changed nothing. $failed".Trim() }
         if (-not $NoPause) { Start-Sleep 15 }      # likely a network/gateway hiccup; give it a moment
-        $why = Select-Model                         # or the model was swapped, or the key died
-        if ($why) { Stop-Relay $why }
-    } else { $stall = 0 }
+        Select-Model
+    } else { $stall = 0; $gone = @(); $refusals = @() }
 }
 Stop-Relay "MAXLEGS: $MaxLegs legs without STATUS: DONE"
 } finally { Remove-Item $running -ErrorAction SilentlyContinue }   # also runs on exit or Ctrl+C

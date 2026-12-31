@@ -29,17 +29,18 @@ $session = "$env:CODEX_HOME\sessions\2026\12\31\$([guid]::NewGuid()).jsonl"
 New-Item -ItemType Directory -Force (Split-Path $session) | Out-Null
 function Record($type, $more) { Add-Content $session (@{ type = 'event_msg'; payload = @{ type = $type } + $more } | ConvertTo-Json -Compress -Depth 5) }
 Record 'user_message' @{ message = $prompt }
+Add-Content "$fake\prompts" $prompt
 $gone = "$(Get-Content "$fake\gone" -ErrorAction SilentlyContinue)"      # Xingchi no longer serves these models
 $refuse = "$(Get-Content "$fake\refuse" -ErrorAction SilentlyContinue)"  # or refuses the client or key
-$probe = $prompt -like 'Reply with only: ok*'                             # relay's one question before a run
-if (-not $probe) {
-    $leg = 1 + [int]"$(Get-Content "$fake\legs")"
-    Set-Content "$fake\legs" $leg
-    Set-Content "$fake\args" "$args"
-    Copy-Item .relay\RUNNING "$fake\running"
+if (Test-Path "$fake\listed") {                                          # Codex keeps the provider's model list
+    [IO.File]::WriteAllText("$env:CODEX_HOME\models_cache.json", (@{ models = @(Get-Content "$fake\listed" | ForEach-Object { @{ slug = "$_" } }) } | ConvertTo-Json -Depth 4))
 }
-if ($gone -and $model -match $gone) { $refuse = "Model $model is not supported by any configured account in this group" }
-if (-not $probe -and -not $refuse) {
+$leg = 1 + [int]"$(Get-Content "$fake\legs")"
+Set-Content "$fake\legs" $leg
+Set-Content "$fake\args" "$args"
+Copy-Item .relay\RUNNING "$fake\running"
+if ($gone -and $model -match $gone) { $refuse = "unexpected status 404 Not Found: Model $model is not supported by any configured account in this group" }
+if (-not $refuse) {
     if (Test-Path "$fake\onleg.ps1") { & "$fake\onleg.ps1" (Get-Location).Path $leg }
     if (Test-Path "$fake\plan\$leg.md") { Copy-Item "$fake\plan\$leg.md" .relay\HANDOFF.md }
 }
@@ -48,7 +49,6 @@ Start-Sleep 120
 '@
 function Set-Fake($name, $value) { if ($value) { Set-Content "$fake\$name" "$value" -Encoding ascii } else { Remove-Item "$fake\$name" -ErrorAction SilentlyContinue } }
 
-function Invoke-RestMethod { [pscustomobject]@{ data = @($global:listed | ForEach-Object { [pscustomobject]@{ id = $_ } }) } }   # Xingchi's /v1/models
 function Invoke-Relay($plan, [hashtable]$relayArgs) {
     Remove-Item "$fake\plan\*"; Set-Fake legs '0'; Set-Fake args ''; $n = 0
     foreach ($text in $plan) { $n++; if ($text) { [IO.File]::WriteAllText("$fake\plan\$n.md", $text) } }
@@ -112,23 +112,25 @@ try {
     $code = Invoke-Relay @('STATUS: DONE') @{ Task = 'claims done'; Check = 'Get-Item nope.txt' }
     Check 'a failing cmdlet as the check counts as failed' ($code -eq 1)
 
-    Set-Fake refuse 'official clients only'
+    Set-Fake refuse 'unexpected status 403 Forbidden: official clients only'
     $code = Invoke-Relay @('STATUS: DONE') @{ Task = 'refused' }
     Set-Fake refuse
     $report = & $relay -Wait 6>&1 | Out-String
-    Check 'a refusal stops before any leg and is reported' ($code -eq 1 -and $global:legs -eq 0 -and $LASTEXITCODE -eq 1 -and $report -match 'FINISHED: REFUSED: \[gpt-6.1-sol\] official clients only')
+    Check 'a refusal stops after one session and is reported' ($code -eq 1 -and $global:legs -eq 1 -and $LASTEXITCODE -eq 1 -and $report -match 'FINISHED: REFUSED: \[gpt-6.1-sol\] unexpected status 403 Forbidden: official clients only')
 
     # Xingchi swaps the model it serves.
     Set-Fake gone 'gpt-6.1-sol'
-    $code = Invoke-Relay @('STATUS: DONE') @{ Task = 'Sol gone' }
-    Check 'Sol gone before the start: Astra does the work' ($code -eq 0 -and $global:legs -eq 1 -and $global:sawArgs -match '-m gpt-6.3-astra ')
-    Set-Fake gone 'sol|astra'; $global:listed = 'gpt-7-nova', 'bad" -name'
-    $code = Invoke-Relay @('STATUS: DONE') @{ Task = 'both gone' }
-    Check 'both gone: a model Xingchi lists does the work' ($code -eq 0 -and $global:sawArgs -match '-m gpt-7-nova ')
-    Set-Fake gone; $global:listed = 'gpt-6.3-astra'
+    $code = Invoke-Relay @($null, 'STATUS: DONE') @{ Task = 'Sol gone' }
+    Check 'Sol gone, no list yet: Astra does the work' ($code -eq 0 -and $global:legs -eq 2 -and $global:sawArgs -match '-m gpt-6.3-astra ')
+    Set-Fake gone 'sol|astra'; Set-Content "$fake\listed" 'bad" -name', 'gpt-7-nova'
+    $code = Invoke-Relay @($null, 'STATUS: DONE') @{ Task = 'both gone' }
+    Check 'both gone: the model in the list Codex just saved does the work' ($code -eq 0 -and $global:legs -eq 2 -and $global:sawArgs -match '-m gpt-7-nova ')
     $code = Invoke-Relay @('STATUS: DONE') @{ Task = 'listed first' }
-    Check 'a model Xingchi lists is asked before one it does not' ($code -eq 0 -and $global:sawArgs -match '-m gpt-6.3-astra ')
-    $global:listed = $null
+    Check 'the next job starts on the listed model at once' ($code -eq 0 -and $global:legs -eq 1 -and $global:sawArgs -match '-m gpt-7-nova ')
+    Set-Fake gone 'gpt'
+    $code = Invoke-Relay @() @{ Task = 'none left' }
+    Check 'no model left: refused, each named once' ($code -eq 1 -and $global:legs -eq 3 -and [IO.File]::ReadAllText("$tmp\.relay\RESULT") -match 'REFUSED: \[gpt-7-nova\].*\[gpt-6.1-sol\].*\[gpt-6.3-astra\]')
+    Set-Fake gone; Remove-Item "$fake\listed", "$fake\codex\models_cache.json"
     Set-Fake onleg.ps1 { Set-Content "$env:RELAY_HOME\gone" 'gpt-6.1-sol' }         # leg 1 works on Sol, then Sol disappears
     $code = Invoke-Relay @("STATUS: IN PROGRESS`nhalf", $null, 'STATUS: DONE') @{ Task = 'swap midway' }
     Set-Fake onleg.ps1; Set-Fake gone
@@ -140,9 +142,9 @@ try {
     # A session goes silent halfway, and its model is gone.
     Set-Fake onleg.ps1 { param($d, $leg) if ($leg -eq 1) { [IO.File]::WriteAllText("$d\.relay\HANDOFF.md", "STATUS: IN PROGRESS`nhalf"); Set-Content "$env:RELAY_HOME\gone" 'gpt-6.1-sol'; Start-Sleep 90 } }
     $t = Get-Date
-    $code = Invoke-Relay @($null, 'STATUS: DONE') @{ Task = 'hangs'; QuietMinutes = 0.1 }
+    $code = Invoke-Relay @($null, $null, 'STATUS: DONE') @{ Task = 'hangs'; QuietMinutes = 0.1 }
     Set-Fake onleg.ps1; Set-Fake gone
-    Check 'a silent session is closed, the next leg continues on a live model' ($code -eq 0 -and $global:legs -eq 2 -and $global:sawArgs -match '-m gpt-6.3-astra ' -and ((Get-Date) - $t).TotalSeconds -lt 60)
+    Check 'a silent session is closed, the next leg continues on a live model' ($code -eq 0 -and $global:legs -eq 3 -and $global:sawArgs -match '-m gpt-6.3-astra ' -and ((Get-Date) - $t).TotalSeconds -lt 60)
 
     $code = Invoke-Relay @($null, $null, $null) @{ Task = 'task c' }
     Check 'two idle legs stop with exit 1' ($code -eq 1 -and $global:legs -eq 2)
@@ -151,6 +153,7 @@ try {
     $wt = Get-ChildItem (Split-Path $tmp) -Directory -Filter ((Split-Path $tmp -Leaf) + '-relay-*') | Select-Object -First 1
     Check '-Worktree runs in a new worktree' ($code -eq 0 -and $wt -and (Test-Path "$($wt.FullName)\.relay\TASK.md"))
     Check '-Worktree leaves the original folder alone' ([IO.File]::ReadAllText("$tmp\.relay\TASK.md") -eq 'task c')
+    Check 'every session was real work, never a test question' (-not (Get-Content "$fake\prompts" | Where-Object { $_ -notlike 'Read .relay/PROTOCOL.md*' }))
     Check '-Worktree creates a relay-* branch' ([bool](git branch --list 'relay-*'))
 } catch {
     Check "no crash ($_)" $false

@@ -23,9 +23,9 @@ you are the supervisor and you answer for the result:
        relay "<sub-task>" -Check "<PowerShell command>" -Window
 
    It must print `relay: RUNNING ... (pid N)`; anything else means it is NOT
-   running. `REFUSED: ...` carries Xingchi's own reason, usually a dead key or
-   a client it does not accept: tell the user, do not retry, never disguise
-   the client. A check that needs quotes goes in a script file. Add
+   running. `REFUSED: ...` (from `relay -Wait`, within a minute) carries Xingchi's
+   own reason, usually a dead key or a client it does not accept: tell the user,
+   do not retry, never disguise the client. A check that needs quotes goes in a script file. Add
    `-Worktree` if you or anyone else will edit this folder meanwhile: one
    writer per folder.
 3. Wait, in the relay's folder: `relay -Wait -Minutes 9`, with a command
@@ -52,6 +52,8 @@ you are the supervisor and you answer for the result:
 - Workers are real, visible Codex sessions with a program, login and history of their
   own in `~/.relay`; the user's own Codex (`~/.codex`) is never touched. Xingchi refuses
   `codex exec` and OpenCode.
+- Xingchi bans keys for test questions, IQ tests, gateways and shared or rotated
+  accounts: give workers real jobs only, and never call Xingchi yourself.
 - relay picks a model Xingchi serves (Sol, else Astra, else what it lists), also midway;
   the report's `model:` line names it. If it changed, review that part more closely.
 - gh and git work directly inside the worker.

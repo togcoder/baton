@@ -161,11 +161,15 @@ sát vẫn phải tự đọc diff, xem ảnh và chạy cả bộ test trước
   và lịch sử. Nếu Xingchi đòi bản mới hơn, chạy lại `install.ps1` để cập nhật Codex
   của worker.
 - **Rủi ro:** relay là chạy tự động, còn thông báo của Xingchi nói "tương tác". Họ có
-  thể chặn tiếp hoặc phạt key; muốn chắc thì hỏi người bán. Trước khi chạy, relay hỏi
-  thử một câu; bị từ chối thì báo `REFUSED: <lý do>` thay vì để worker đứng im.
-- **Xingchi đổi model (Sol, Astra hay tên mới):** relay hỏi Xingchi danh sách
-  model của key, thử model trong danh sách trước (ưu tiên Sol, rồi Astra), và dùng
-  model đầu tiên trả lời. Nếu model biến mất giữa chừng, leg sau tự chọn lại và làm tiếp từ
+  thể chặn tiếp hoặc phạt key; muốn chắc thì hỏi người bán. Bị từ chối
+  thì relay dừng ngay sau phiên đầu và báo `REFUSED: <lý do>`, không để worker đứng im.
+- **Luật của Xingchi (31/12/2026):** chỉ nhận Codex chính hãng từ 0.150; cấm cổng
+  trung gian, công cụ sửa lịch sử chat, xoay vòng nhiều tài khoản; hay gửi câu hỏi
+  thử hoặc đo IQ model sẽ bị khoá key. Vì vậy relay không gửi câu thử nào, phiên nào
+  cũng là việc thật.
+- **Xingchi đổi model (Sol, Astra hay tên mới):** Codex của
+  worker tự lưu danh sách model Xingchi đang mở; relay đọc danh sách đó và chọn (ưu
+  tiên Sol, rồi Astra). Nếu model biến mất giữa chừng, leg sau tự chọn lại và làm tiếp từ
   `HANDOFF.md`. Báo cáo ghi rõ `model:` nào đã làm. Không model nào trả lời thì báo
   `REFUSED` kèm lý do của từng model. Nếu Xingchi tráo model mà vẫn giữ tên cũ thì
   relay không biết được; lệnh kiểm và việc duyệt vẫn là chốt chặn.
