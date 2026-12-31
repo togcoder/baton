@@ -59,7 +59,7 @@ cd baton
 powershell -ExecutionPolicy Bypass -File install.ps1
 ```
 
-The installer puts a [Codex](https://github.com/openai/codex) for the workers in `~/.relay`, with settings, login and history of its own. The Codex you use yourself is left alone. The key goes into an environment variable, never into a file in the repository. You can run the installer again at any time to update.
+The installer puts a [Codex](https://github.com/openai/codex) for the workers in `~/.relay`, with settings, login and history of its own. The Codex you use yourself keeps its login, settings and history; it only gets the rule above in its `AGENTS.md`. The key goes into an environment variable, never into a file in the repository. You can run the installer again at any time to update.
 
 ## Commands
 
