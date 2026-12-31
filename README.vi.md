@@ -8,7 +8,7 @@ API Xingchi (`gpt-6.1-sol`) cắt mỗi phiên ở khoảng **100 request**. Sá
 nó không báo lỗi, mà agent tự dưng không gọi được tool nữa. Trông như "mất quyền
 thao tác repo", thật ra là hết hạn mức phiên.
 
-Lệnh `relay` giao **một việc con** cho một "worker" Xingchi: nhiều phiên OpenCode mới
+Lệnh `relay` giao **một việc con** cho một "worker" Xingchi: nhiều phiên Codex mới
 nối tiếp nhau, phiên trước ghi tiến độ, phiên sau đọc rồi làm tiếp. Agent lớn
 (Claude Code, Codex…) là **người giám sát**: chia việc, chờ worker xong, đọc báo
 cáo và diff, chạy lại lệnh kiểm tra, rồi nhận hoặc trả lại kèm góp ý.
@@ -21,9 +21,8 @@ Agent chỉ giao việc cho Xingchi khi **bạn bảo** ("giao cho xingchi", "d�
 
 ## Cài đặt (mỗi máy một lần)
 
-Cần có sẵn: [OpenCode](https://opencode.ai) (bản desktop hay CLI đều được), git, và
-`gh` nếu muốn làm việc với GitHub. Không cần tự khai báo Xingchi trong OpenCode:
-relay mang cấu hình đó theo.
+Cần có sẵn: [Node.js](https://nodejs.org), git, và `gh` nếu muốn làm việc với GitHub.
+Codex cho worker thì bộ cài tự tải, không đụng tới Codex bạn đang dùng.
 
 ```powershell
 gh repo clone togcoder/baton
@@ -36,7 +35,8 @@ Bộ cài sẽ:
 1. Chép `relay.ps1` vào `~\.local\bin` và thêm thư mục này vào PATH.
 2. Hỏi key Xingchi rồi lưu vào biến môi trường `XINGCHI_API_KEY`. Key **không**
    nằm trong file nào.
-3. Ghi luật dùng relay ([`relay-rule.md`](relay-rule.md)) vào file luật chung
+3. Tải Codex mới nhất cho worker vào `~\.relay\cli`.
+4. Ghi luật dùng relay ([`relay-rule.md`](relay-rule.md)) vào file luật chung
    của các app agent có trên máy:
 
    | App | File luật chung |
@@ -92,7 +92,7 @@ từ lúc bắt đầu việc con, đầu `HANDOFF.md`.
 ## Nó chạy thế nào
 
 1. Mô tả việc được lưu vào `.relay\TASK.md`.
-2. **Leg 1**: một phiên OpenCode mới trên Xingchi. Nó làm việc, commit từng bước,
+2. **Leg 1**: một phiên Codex mới trên Xingchi. Nó làm việc, commit từng bước,
    ghi tiến độ vào `.relay\HANDOFF.md`.
 3. Gần request 100, phiên bị cắt. Relay mở **leg 2**: phiên mới đọc `HANDOFF.md`
    và `git log`, làm tiếp, không làm lại phần đã xong.
@@ -127,8 +127,8 @@ mới đã thật sự vào vòng lặp, và ghi pid vào `.relay\RUNNING` để
 - Thư mục `.relay\` trong thư mục làm việc: `TASK.md`, `HANDOFF.md`, `BASE`,
   `CHECK_CMD`, `RESULT`, `CHECK.txt`, và `RUNNING` trong lúc relay chạy. Nó tự được loại khỏi git
   qua `.git\info\exclude`, không đụng `.gitignore` của bạn.
-- OpenCode tự lưu mỗi phiên vào dữ liệu của nó (`~\.local\share\opencode`). Relay
-  tạo phiên ở dạng lưu trữ (archived) nên danh sách phiên của bạn không bị đầy.
+- Codex của worker lưu cấu hình và lịch sử phiên trong `~\.relay\codex`. Lịch sử,
+  đăng nhập và cấu hình Codex của bạn (`~\.codex`) không bị đụng tới.
 - Với `-Window`: không để lại cửa sổ nào, nó tự đóng khi relay kết thúc.
 
 ## Worker giỏi gì, yếu gì
@@ -151,28 +151,30 @@ sát vẫn phải tự đọc diff, xem ảnh và chạy cả bộ test trước
 
 ## Lưu ý
 
-- **Vì sao dùng OpenCode:** từ tháng 12/2026 Xingchi từ chối `codex exec` (`403`,
-  "chỉ hỗ trợ client lập trình tương tác chính thức"), kể cả bản Codex mới nhất.
-  Codex mở tương tác và OpenCode vẫn được nhận (đo ngày 30/12/2026). Relay chạy
-  OpenCode thật, đúng tên của nó, không giả danh client khác.
+- **Vì sao mở Codex trong cửa sổ:** Xingchi chỉ nhận "client lập trình tương tác chính
+  thức bản mới nhất". `codex exec` và OpenCode đều bị `403` (đo ngày 31/12/2026).
+  Relay mở Codex thật, không sửa gì, không giả danh client khác. Bạn xem được
+  worker đang làm gì trong cửa sổ đó. Relay đọc file phiên mà Codex tự ghi để biết
+  lượt đã xong, rồi đóng cửa sổ.
+- **Hai Codex tách hẳn nhau:** worker dùng chương trình và nhà riêng trong `~\.relay`.
+  Codex bạn đăng nhập bằng tài khoản ChatGPT giữ nguyên phiên bản, đăng nhập, cấu hình
+  và lịch sử. Nếu Xingchi đòi bản mới hơn, chạy lại `install.ps1` để cập nhật Codex
+  của worker.
 - **Rủi ro:** relay là chạy tự động, còn thông báo của Xingchi nói "tương tác". Họ có
-  thể chặn tiếp. Trước khi chạy, relay hỏi thử một câu; bị từ chối thì báo
-  `REFUSED: <lý do>` trong vài giây thay vì để worker đứng im.
-- **Xingchi đổi model (Sol, Astra hay tên mới):** relay thử lần lượt `gpt-6.1-sol`,
-  `gpt-6.3-astra`, rồi các model Xingchi liệt kê cho key, và dùng model đầu tiên trả
-  lời. Nếu model biến mất giữa chừng, leg sau tự chọn lại và làm tiếp từ
+  thể chặn tiếp hoặc phạt key; muốn chắc thì hỏi người bán. Trước khi chạy, relay hỏi
+  thử một câu; bị từ chối thì báo `REFUSED: <lý do>` thay vì để worker đứng im.
+- **Xingchi đổi model (Sol, Astra hay tên mới):** relay hỏi Xingchi danh sách
+  model của key, thử model trong danh sách trước (ưu tiên Sol, rồi Astra), và dùng
+  model đầu tiên trả lời. Nếu model biến mất giữa chừng, leg sau tự chọn lại và làm tiếp từ
   `HANDOFF.md`. Báo cáo ghi rõ `model:` nào đã làm. Không model nào trả lời thì báo
   `REFUSED` kèm lý do của từng model. Nếu Xingchi tráo model mà vẫn giữ tên cũ thì
   relay không biết được; lệnh kiểm và việc duyệt vẫn là chốt chặn.
-- Worker chạy với `--auto`: OpenCode tự duyệt mọi thao tác không bị cấm rõ trong cấu
-  hình, nên worker gần như có toàn quyền trên máy.
-- Key lưu sẵn trong OpenCode (`opencode auth list`, mục "Xingchi API") được ưu tiên
-  hơn `XINGCHI_API_KEY`. Đổi key mà vẫn báo `Invalid API key` thì gỡ mục đó:
-  `opencode auth logout xingchiapi`.
+- Worker chạy Codex với `--dangerously-bypass-approvals-and-sandbox`: không hỏi, không
+  sandbox, nên nó gần như có toàn quyền trên máy.
 - **Antigravity và DeepSeek Harness không gọi thẳng Xingchi được** (`403
   client_not_allowed`, đo ngày 30/12/2026, DSH cả 0.3.0 lẫn 0.4.0). Trong hai app đó,
   chọn một model khác làm agent chính, rồi bảo nó "giao cho xingchi": nó gọi relay,
-  và worker OpenCode làm việc với Xingchi.
+  và worker Codex làm việc với Xingchi.
 
 ## Kiểm tra
 
@@ -180,4 +182,4 @@ sát vẫn phải tự đọc diff, xem ảnh và chạy cả bộ test trước
 powershell -ExecutionPolicy Bypass -File test.ps1
 ```
 
-Test dùng một `opencode` giả nên không tốn request. CI chạy lại test này mỗi lần push.
+Test dùng một Codex giả nên không tốn request. CI chạy lại test này mỗi lần push.

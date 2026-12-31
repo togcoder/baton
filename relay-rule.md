@@ -49,7 +49,9 @@ you are the supervisor and you answer for the result:
 
 - If your prompt says you are a relay worker leg, never run `relay`.
 - Options: `-Effort medium|high|xhigh|max` (default high), `-MaxLegs N` (default 30).
-- Workers are real OpenCode sessions (`opencode run`); Xingchi refuses `codex exec`.
+- Workers are real, visible Codex sessions with a program, login and history of their
+  own in `~/.relay`; the user's own Codex (`~/.codex`) is never touched. Xingchi refuses
+  `codex exec` and OpenCode.
 - relay picks a model Xingchi serves (Sol, else Astra, else what it lists), also midway;
   the report's `model:` line names it. If it changed, review that part more closely.
 - gh and git work directly inside the worker.

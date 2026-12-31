@@ -1,5 +1,5 @@
 <#
-relay - hand one bounded sub-task to a Xingchi worker (through `opencode run`) and report back to the supervising agent.
+relay - hand one bounded sub-task to a Xingchi worker (a real Codex session) and report back to the supervising agent.
 
 Xingchi cuts every session off at about 100 requests (near the cap it stops
 returning tool calls, with no error). relay chains fresh sessions ("legs"):
@@ -9,7 +9,10 @@ report, so the supervisor judges real output, not the worker's own claim.
 
 Model: gpt-6.1-sol, or whichever model Xingchi serves instead. relay picks one
 that answers before the first leg, and again after a leg that did nothing or hung.
-A leg that prints nothing for -QuietMinutes is closed and the next one continues.
+A leg that records nothing for -QuietMinutes is closed and the next one continues.
+
+Workers run in their own Codex (~/.relay/cli) with their own home (~/.relay/codex),
+so the Codex you use yourself keeps its login, settings and history untouched.
 
   relay "sub-task" -Check "python -m pytest -q" -Window   # start a worker, return at once
   relay -Wait -Minutes 30           # block until the worker ends (or time is up), then report
@@ -48,7 +51,7 @@ try { [Console]::OutputEncoding = $utf8 } catch {}  # show Vietnamese output
 # Files in .relay/: TASK.md, HANDOFF.md, RUNNING ("<pid>|leg N/M|<time>" while a
 # loop runs), RESULT (how the last run ended), BASE (commit the sub-task started
 # from), CHECK_CMD (the -Check command), CHECK.txt (its exit code and output),
-# MODELS (the models that worked on this sub-task, in order).
+# MODELS (the models that worked on this sub-task, in order), PROTOCOL.md (the worker's rules).
 function Get-RelayPid($d) {
     $file = Join-Path $d 'RUNNING'
     if (-not (Test-Path $file)) { return $null }
@@ -164,53 +167,85 @@ if ($Task) {
 }
 Remove-Item (Join-Path $dir 'RESULT'), (Join-Path $dir 'CHECK.txt') -ErrorAction SilentlyContinue
 
-# The worker is the real OpenCode, under its own name. Xingchi refuses `codex exec` (403) since December 2026.
-$opencode = if (Get-Command opencode -ErrorAction SilentlyContinue) { 'opencode' }
-            else { "$env:LOCALAPPDATA\Programs\ai.opencode.desktop\opencode-cli.exe" }   # the desktop app's own CLI
-if (-not (Get-Command $opencode -ErrorAction SilentlyContinue)) { Write-Error 'opencode not found. Install it from https://opencode.ai'; exit 1 }
-# Xingchi may swap the model it serves (Sol, Astra, a new one), so keep a list to
-# try. Listed names end up on a command line: accept plain ones only.
-$listed = try { (Invoke-RestMethod 'https://api.xingchiapi.com/v1/models' -TimeoutSec 20 -Headers @{ Authorization = "Bearer $env:XINGCHI_API_KEY" }).data.id } catch {}
-$candidates = @(@($Model, 'gpt-6.1-sol', 'gpt-6.3-astra') + $listed | Where-Object { $_ -match '^[\w.-]+$' } | Select-Object -Unique)
-$Model = $candidates[0]
-# Carry the provider along, so this does not depend on the user's opencode config.
-$models = ($candidates | ForEach-Object {
-    '"' + $_ + '":{"name":"' + $_ + '","limit":{"context":1050000,"output":128000},"capabilities":{"tools":true,"input":["text","image"],' +
-    '"output":["text"],"temperature":false,"reasoning":{"supported":true,"effort":["low","medium","high","xhigh","max"]}}}'
-}) -join ','
-$env:OPENCODE_CONFIG_CONTENT = '{"providers":{"xingchiapi":{"name":"Xingchi API","package":"@opencode/ai/providers/openai/responses",' +
-    '"settings":{"baseURL":"https://api.xingchiapi.com/v1","apiKey":"{env:XINGCHI_API_KEY}","transport":"http"},"body":{"store":false},' +
-    '"models":{' + $models + '}}}}'
-# --standalone: a private server per leg, so key and config are always current. Prompt comes on stdin.
-# opencode can outlive its session: after a fatal error it still waits for a background job the
-# worker left behind (a web server), forever. So a second thread closes it when it goes quiet.
-$watch = [hashtable]::Synchronized(@{})
-function Invoke-Worker($prompt) {
-    $watch.last = Get-Date; $watch.on = $true; $watch.hung = $false
-    $guard = [PowerShell]::Create().AddScript({
-        param($watch, $me, $limit)
-        while ($watch.on -and ((Get-Date) - $watch.last).TotalMinutes -lt $limit) { Start-Sleep 1 }
-        if (-not $watch.on) { return }
-        $watch.hung = $true
-        Get-CimInstance Win32_Process -Filter "ParentProcessId=$me" | Where-Object Name -ne 'conhost.exe' | ForEach-Object { taskkill /PID $_.ProcessId /T /F }
-    }).AddArgument($watch).AddArgument($PID).AddArgument($QuietMinutes)
-    $guarding = $guard.BeginInvoke()
-    Push-Location $work
-    try {
-        $prompt | & $opencode run --standalone --archived --auto -m "xingchiapi/$Model#$Effort" 2>&1 | ForEach-Object { $watch.last = Get-Date; "$_" }
-    } finally { Pop-Location; $watch.on = $false; [void]$guard.EndInvoke($guarding); $guard.Dispose() }
+# The worker is the real Codex, unmodified, in a console window you can watch and type in:
+# Xingchi accepts only that client (`codex exec` and OpenCode get 403, December 2026).
+# Its program, settings, login and history live in ~/.relay, apart from the user's own ~/.codex.
+$relayHome = if ($env:RELAY_HOME) { $env:RELAY_HOME } else { "$HOME\.relay" }   # test.ps1 sets RELAY_HOME
+$codex = "$relayHome\cli\node_modules\.bin\codex.cmd"
+if (-not (Test-Path $codex)) { Write-Error "No Codex for the workers in $relayHome\cli. Run install.ps1."; exit 1 }
+$env:CODEX_HOME = "$relayHome\codex"
+New-Item -ItemType Directory -Force $env:CODEX_HOME | Out-Null
+$config = "$env:CODEX_HOME\config.toml"
+if (-not (Test-Path $config)) {
+    [IO.File]::WriteAllText($config, @'
+# Written by relay for its workers. Your own Codex (~/.codex) is separate.
+model_provider = "xingchi"
+check_for_update_on_startup = false
+
+[model_providers.xingchi]
+name = "Xingchi"
+base_url = "https://api.xingchiapi.com/v1"
+env_key = "XINGCHI_API_KEY"
+wire_api = "responses"
+'@, $utf8)
+}
+# Codex asks once per repository whether to trust it, and would wait for that answer forever.
+$common = git -C $work rev-parse --path-format=absolute --git-common-dir 2>$null
+foreach ($root in @($work, $(if ($common) { Split-Path $common })) | Where-Object { $_ }) {
+    $entry = '[projects."' + $root.Replace('/', '\').ToLower().Replace('\', '\\') + '"]'
+    if (-not (Read-Text $config).Contains($entry)) { [IO.File]::AppendAllText($config, "`n`n$entry`ntrust_level = `"trusted`"`n", $utf8) }
 }
 
-# Set $Model to the first candidate that answers one question. Returns '' or why
-# Xingchi refused each (dead key, client not allowed, model gone): without this a
-# refusal looks like a worker that did nothing.
+# Run one session and wait for its turn to end. Codex's window stays open after
+# that, so read the session file it keeps, then close the window with everything
+# the worker started in it. Sets $failed (why Codex gave up, if it did) and $hung.
+function Invoke-Worker($prompt, $level = $Effort) {
+    $script:failed = ''; $script:hung = $false
+    $mark = 'relay-' + [guid]::NewGuid().ToString('N').Substring(0, 12)    # finds this session's file among parallel ones
+    $show = if ($SkipProbe) { @{ NoNewWindow = $true } } else { @{ WindowStyle = 'Minimized' } }   # a relay window shows Codex in itself
+    $began = $last = Get-Date
+    $p = Start-Process $codex -WorkingDirectory $work -PassThru @show -ArgumentList '--dangerously-bypass-approvals-and-sandbox',
+        '-m', $Model, '-c', "model_reasoning_effort=$level", "`"$prompt ($mark)`""
+    $file = $end = $null; $seen = ''
+    try {
+        while (-not $end) {
+            Start-Sleep 1
+            $exited = $p.HasExited                # before the last look at the file
+            if (-not $file) {
+                $file = Get-ChildItem "$env:CODEX_HOME\sessions" -Recurse -Filter *.jsonl -ErrorAction SilentlyContinue |
+                    Where-Object { $_.CreationTime -ge $began.AddMinutes(-1) -and (Select-String -Quiet -SimpleMatch $mark -LiteralPath $_.FullName) } |
+                    Select-Object -First 1 -ExpandProperty FullName
+                if (-not $file -and ((Get-Date) - $began).TotalSeconds -gt 90) { $script:failed = 'Codex opened but began no session in 90 seconds'; return }
+            }
+            if ($file) {
+                $tail = @(Get-Content -LiteralPath $file -Tail 5 -Encoding UTF8)
+                if ("$tail" -ne $seen) { $seen = "$tail"; $last = Get-Date }
+                $end = try {
+                    $tail | Where-Object { $_ -match '"(task_complete|turn_aborted)"' } | ConvertFrom-Json |
+                        Where-Object { $_.type -eq 'event_msg' -and $_.payload.type -in 'task_complete', 'turn_aborted' } | Select-Object -Last 1
+                } catch {}   # a half-written line: look again in a second
+            }
+            if ($end) { $script:failed = "$($end.payload.error.message)" }
+            elseif ($exited) { $script:failed = 'Codex closed before its turn ended'; return }
+            elseif (((Get-Date) - $last).TotalMinutes -ge $QuietMinutes) { $script:hung = $true; return }
+        }
+    } finally { taskkill /PID $p.Id /T /F 2>&1 | Out-Null }
+}
+
+# Set $Model to the first one that answers a question. Returns '' or why Xingchi
+# refused each (dead key, client not allowed, model gone): without this a refusal
+# looks like a worker that did nothing. Xingchi swaps the model it serves (Sol,
+# Astra, a new one), so ask for its list each time: listed models first, ours in
+# order of preference. Names end up on a command line: accept plain ones only.
 function Select-Model {
+    $listed = try { (Invoke-RestMethod 'https://api.xingchiapi.com/v1/models' -TimeoutSec 20 -Headers @{ Authorization = "Bearer $env:XINGCHI_API_KEY" }).data.id } catch {}
+    $wanted = @($Model, 'gpt-6.1-sol', 'gpt-6.3-astra')
     $why = @()
-    foreach ($m in $candidates) {
+    foreach ($m in @(@($wanted | Where-Object { $_ -in $listed }) + $listed + $wanted | Where-Object { $_ -match '^[\w.-]+$' } | Select-Object -Unique)) {
         $script:Model = $m
-        $out = Invoke-Worker 'Reply with only: ok' | ForEach-Object { $_ -replace '\x1b\[[0-9;]*m', '' }
-        if ($LASTEXITCODE -eq 0 -and -not $watch.hung) { return '' }
-        $why += "[$m] " + (($out | Where-Object { $_.Trim() -and $_ -notmatch '^> ' } | Select-Object -Last 3) -join ' ')
+        Invoke-Worker 'Reply with only: ok' 'low'
+        if (-not $failed -and -not $hung) { return '' }
+        $why += "[$m] $(if ($hung) { 'no answer' } else { $failed })"
     }
     'REFUSED: ' + ($why -join ' ')
 }
@@ -219,7 +254,7 @@ if (-not $SkipProbe) {
     $why = Select-Model
     if ($why) {
         [IO.File]::WriteAllText((Join-Path $dir 'RESULT'), $why, $utf8)
-        Write-Error "$why`nNo worker was started. If this is about the key or the client, tell the user: do not retry, and do not disguise the client."
+        Write-Error "$why`nNo worker was started. If this is about the key or the client, tell the user: do not retry, and do not disguise the client. Running install.ps1 again brings the workers the newest Codex."
         exit 1
     }
 }
@@ -247,7 +282,7 @@ if ($Window) {
     exit 0
 }
 
-# Prompt stays ASCII: PowerShell 5.1 pipes mangle Vietnamese, so the task travels as a file.
+# The prompt is one ASCII line on a command line, so the rules and the task travel as files.
 $protocol = @'
 You are a worker leg of a relay, doing one sub-task for a supervising agent who will review your diff. Rules:
 - This session is cut off after about 100 model requests (every tool call is one), possibly mid-step, with no warning. The next leg sees only the files and .relay/HANDOFF.md.
@@ -261,7 +296,7 @@ You are a worker leg of a relay, doing one sub-task for a supervising agent who 
 - Also run the tests of code that depends on what you changed, not only the check.
 - Look at every screenshot or image you make (open it with your image viewing tool) before you claim anything about it.
 - Call a failure pre-existing or unrelated only after showing it also fails at the commit in .relay/BASE.
-- Stop every background process you start (a web server, a watcher) as soon as you are done with it: the session cannot end while one runs.
+- Stop every background process you start (a web server, a watcher) as soon as you are done with it.
 - gh and git work directly in this shell; no proxy tricks needed.
 - You are already inside relay: never run `relay` yourself.
 - Before you finish, list under "Done when" in HANDOFF.md each requirement of TASK.md with its evidence (file, command and result). No evidence, not done.
@@ -308,11 +343,12 @@ for ($leg = 1; $leg -le $MaxLegs; $leg++) {
     "$PID|leg $leg/$MaxLegs on $Model|since $(Get-Date -Format s)" | Set-Content $running
     $modelsFile = Join-Path $dir 'MODELS'
     if (((Read-Text $modelsFile) -split "`r?`n")[-1] -ne $Model) { Add-Content $modelsFile $Model }
-    Invoke-Worker $protocol
+    [IO.File]::WriteAllText((Join-Path $dir 'PROTOCOL.md'), $protocol, $utf8)
+    Invoke-Worker 'Read .relay/PROTOCOL.md and follow it exactly.'
 
-    $hung = $watch.hung
-    if ($hung) { Write-Host "relay: no output for $QuietMinutes minutes, closed this session" -ForegroundColor Yellow }
-    if ($hung -or (Read-Handoff) -eq $before) {
+    if ($hung) { Write-Host "relay: nothing recorded for $QuietMinutes minutes, closed this session" -ForegroundColor Yellow }
+    if ($failed) { Write-Host "relay: $failed" -ForegroundColor Yellow }
+    if ($hung -or $failed -or (Read-Handoff) -eq $before) {
         if ((Read-Handoff) -eq $before) { $stall++ } else { $stall = 0 }
         if ($stall -ge 2) { Stop-Relay 'STALLED: 2 legs in a row changed nothing' }
         if (-not $NoPause) { Start-Sleep 15 }      # likely a network/gateway hiccup; give it a moment

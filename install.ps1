@@ -3,8 +3,9 @@ install.ps1 - set up relay on this Windows machine.
 
   powershell -ExecutionPolicy Bypass -File install.ps1
 
-Copies relay.ps1 to ~\.local\bin (added to PATH if missing), saves the Xingchi
-key as the user variable XINGCHI_API_KEY, and writes relay-rule.md into the
+Copies relay.ps1 to ~\.local\bin (added to PATH if missing), puts the newest
+Codex for the workers in ~\.relay\cli (your own Codex is not touched), saves the
+Xingchi key as the user variable XINGCHI_API_KEY, and writes relay-rule.md into the
 global rule file of each agent app found on this machine. Safe to run again:
 it replaces its own earlier rule block instead of adding a second one.
 #>
@@ -45,7 +46,12 @@ foreach ($f in '.codex\AGENTS.md', '.gemini\GEMINI.md', '.dsh\AGENTS.md', '.conf
 }
 
 # 4. What relay needs to run.
-if (-not (Get-Command opencode, "$env:LOCALAPPDATA\Programs\ai.opencode.desktop\opencode-cli.exe" -ErrorAction SilentlyContinue)) { Write-Warning 'OpenCode not found; relay workers run in it. Install it from https://opencode.ai' }
+if (Get-Command npm -ErrorAction SilentlyContinue) {
+    $ErrorActionPreference = 'Continue'      # npm writes notices to stderr
+    npm install --prefix "$HOME\.relay\cli" --no-audit --no-fund --loglevel error '@openai/codex@latest' | Out-Null
+    if ($LASTEXITCODE -eq 0) { Write-Host "Codex for the workers: $(& "$HOME\.relay\cli\node_modules\.bin\codex.cmd" --version)" }
+    else { Write-Warning 'npm could not install Codex for the workers; if a worker is running, wait for it and run this again.' }
+} else { Write-Warning 'npm not found; it installs the Codex the workers run in. Install it: winget install OpenJS.NodeJS.LTS, then run this again.' }
 if (-not (Get-Command git -ErrorAction SilentlyContinue)) { Write-Warning 'git not found. Install it: winget install Git.Git' }
 if (-not (Get-Command gh -ErrorAction SilentlyContinue)) { Write-Warning 'gh not found (only needed for GitHub work): winget install GitHub.cli, then gh auth login' }
 $policy = 'MachinePolicy', 'UserPolicy', 'CurrentUser', 'LocalMachine' |

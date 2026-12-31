@@ -51,7 +51,7 @@ The installer adds a short [rule](relay-rule.md) to the agents on your machine: 
 
 ## Install
 
-You need Windows, git, [OpenCode](https://opencode.ai) and a key for the provider. Baton is currently set up for Xingchi, the provider it was built around.
+You need Windows, git, [Node.js](https://nodejs.org) and a key for the provider. Baton is currently set up for Xingchi, the provider it was built around.
 
 ```powershell
 gh repo clone togcoder/baton
@@ -59,7 +59,7 @@ cd baton
 powershell -ExecutionPolicy Bypass -File install.ps1
 ```
 
-The key goes into an environment variable, never into a file in the repository. You can run the installer again at any time to update.
+The installer puts a [Codex](https://github.com/openai/codex) for the workers in `~/.relay`, with settings, login and history of its own. The Codex you use yourself is left alone. The key goes into an environment variable, never into a file in the repository. You can run the installer again at any time to update.
 
 ## Commands
 
@@ -77,11 +77,11 @@ The key goes into an environment variable, never into a file in the repository. 
 
 ## Before you use it
 
-- **Workers act without asking.** OpenCode approves everything its settings do not forbid, so a worker can do nearly anything you can do on that machine. `-Worktree` protects your files from mix-ups. It is not a sandbox.
+- **Workers act without asking.** Codex runs with approvals and its sandbox turned off, so a worker can do nearly anything you can do on that machine. `-Worktree` protects your files from mix-ups. It is not a sandbox.
 - **A passing check proves only what it checks.** In real use, about half of the jobs came back clean the first time. The common failure was meeting the letter of the check and missing its point. Read the diff.
-- **Providers change their rules.** Baton runs the real OpenCode under its own name. If your provider does not allow automated use, do not use it there.
+- **Providers change their rules.** Baton opens the real, unmodified Codex in a window and never poses as another client. If your provider does not allow automated use, do not use it there.
 
-The [Vietnamese README](README.vi.md) goes further into how it works. The tests use a stand-in for OpenCode, so they cost no requests: `powershell -ExecutionPolicy Bypass -File test.ps1`.
+The [Vietnamese README](README.vi.md) goes further into how it works. The tests use a stand-in for Codex, so they cost no requests: `powershell -ExecutionPolicy Bypass -File test.ps1`.
 
 ## License
 
