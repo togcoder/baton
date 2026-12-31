@@ -37,9 +37,8 @@ foreach ($f in '.codex\AGENTS.md', '.gemini\GEMINI.md', '.dsh\AGENTS.md', '.conf
     $p = Join-Path $HOME $f
     if (-not (Test-Path (Split-Path $p))) { continue }
     $old = if (Test-Path $p) { [IO.File]::ReadAllText($p, $utf8) } else { '' }
-    # Our block is always last and its heading starts "## Xingchi" (older versions too): replace it.
-    $m = [regex]::Match($old, '(?m)^## Xingchi')
-    if ($m.Success) { $old = $old.Substring(0, $m.Index) }
+    # Our block runs from its heading, "## Xingchi" (older versions too), to the next heading or the end: replace just that.
+    $old = [regex]::Replace($old, '(?ms)^## Xingchi.*?(?=^##? |\z)', '')
     $new = if ($old.Trim()) { $old.TrimEnd() + "`n`n" + $rule } else { $rule }
     [IO.File]::WriteAllText($p, $new, $utf8)
     Write-Host "Rule written: $p"

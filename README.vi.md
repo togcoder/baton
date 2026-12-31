@@ -22,7 +22,8 @@ Agent chỉ giao việc cho Xingchi khi **bạn bảo** ("giao cho xingchi", "d�
 ## Cài đặt (mỗi máy một lần)
 
 Cần có sẵn: [Node.js](https://nodejs.org), git, và `gh` nếu muốn làm việc với GitHub.
-Codex cho worker thì bộ cài tự tải, không đụng tới Codex bạn đang dùng.
+Codex cho worker thì bộ cài tự tải, không đụng tới đăng nhập, cấu hình hay lịch sử Codex
+bạn đang dùng (chỉ thêm luật relay vào `~\.codex\AGENTS.md`).
 
 ```powershell
 gh repo clone togcoder/baton
@@ -118,7 +119,7 @@ mới đã thật sự vào vòng lặp, và ghi pid vào `.relay\RUNNING` để
   thư mục sẽ ghi đè nhau, commit lẫn đồ dở của nhau.
 - Muốn relay làm việc trong khi bạn hoặc agent khác vẫn dùng repo đó, thêm
   `-Worktree`. Relay tạo thư mục `<repo>-relay-<ngày-giờ>` cạnh repo, kèm nhánh
-  cùng tên. Xong thì merge nhánh đó.
+  `relay-<ngày-giờ>`. Xem báo cáo trong thư mục mới đó; xong thì merge nhánh.
 - Nhiều relay chạy song song ở nhiều thư mục là bình thường. Mỗi leg có hạn mức
   100 request riêng. Chạy nhiều cùng lúc thì Xingchi chậm đi.
 

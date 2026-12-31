@@ -105,6 +105,7 @@ function Show-Report($d) {
         git -C $w log --oneline "$base..HEAD"
         Write-Host 'changed since then (committed + uncommitted):'
         git -C $w diff --stat $base 2>$null | Select-Object -Last 20   # 2>$null: CRLF warnings
+        git -C $w status --short | Where-Object { $_ -like '[?][?]*' } | Select-Object -First 20   # new files git diff leaves out
     }
     Write-Host '--- .relay/HANDOFF.md ---'
     $h = Join-Path $d 'HANDOFF.md'
@@ -326,14 +327,18 @@ function Stop-Relay($result) {
     exit (Get-ExitCode $dir)
 }
 
+function Stop-IfEnded {
+    $first = ((Read-Handoff) -split "`r?`n")[0].TrimStart([char]0xFEFF)
+    if ($first -match '^STATUS:\s*DONE') { Stop-Relay 'DONE' }
+    if ($first -match '^STATUS:\s*(BLOCKED.*)') { Stop-Relay $Matches[1] }
+}
+
 $stall = 0; $refusals = @()
 "$PID|starting|$(Get-Date -Format s)" | Set-Content $running
 try {
 for ($leg = 1; $leg -le $MaxLegs; $leg++) {
+    Stop-IfEnded
     $before = Read-Handoff
-    $first = ($before -split "`r?`n")[0].TrimStart([char]0xFEFF)
-    if ($first -match '^STATUS:\s*DONE') { Stop-Relay 'DONE' }
-    if ($first -match '^STATUS:\s*(BLOCKED.*)') { Stop-Relay $Matches[1] }
 
     Write-Host "`n===== relay leg $leg / $MaxLegs =====" -ForegroundColor Cyan
     "$PID|leg $leg/$MaxLegs on $Model|since $(Get-Date -Format s)" | Set-Content $running
@@ -357,5 +362,6 @@ for ($leg = 1; $leg -le $MaxLegs; $leg++) {
         Select-Model
     } else { $stall = 0; $gone = @(); $refusals = @() }
 }
+Stop-IfEnded      # the last leg allowed may have finished the job
 Stop-Relay "MAXLEGS: $MaxLegs legs without STATUS: DONE"
 } finally { Remove-Item $running -ErrorAction SilentlyContinue }   # also runs on exit or Ctrl+C

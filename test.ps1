@@ -93,6 +93,9 @@ try {
     $code = Invoke-Relay @('STATUS: DONE') @{}
     Check 'relay with no task continues the saved one' ($code -eq 0 -and $global:legs -eq 1)
 
+    $code = Invoke-Relay @('STATUS: DONE') @{ Task = 'one leg'; MaxLegs = 1; Check = 'exit 0' }
+    Check 'DONE in the last leg allowed counts, and is checked' ($code -eq 0 -and (Test-Path "$tmp\.relay\CHECK.txt"))
+
     $code = Invoke-Relay @('STATUS: BLOCKED: which database?') @{ Task = 'task b' }
     Check 'BLOCKED exits 2 after one leg' ($code -eq 2 -and $global:legs -eq 1)
     $report = & $relay -Wait 6>&1 | Out-String

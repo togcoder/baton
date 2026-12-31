@@ -28,7 +28,7 @@ A job of 130 separate steps, deliberately longer than one session allows, run on
 - **The worker does not grade itself.** Baton runs the check in its own process and reports the result, the output, the commits and the size of the diff since the job began.
 - **Work survives.** Each step is committed and the state lives in `HANDOFF.md`, so a crash or a reboot costs you one session at most.
 - **It knows when to stop.** Two sessions in a row without progress end the run. A real question ends it too, with `BLOCKED` and the question.
-- **It says why it cannot start.** A dead key or a refused client is reported within a minute as `REFUSED`, with the provider's own words.
+- **It says why it cannot start.** A dead key or a refused client is reported as `REFUSED`, usually within a minute, with the provider's own words.
 - **It copes with a model change.** If the model disappears midway, the next session picks another one the provider offers, and the report names it.
 - **Parallel work stays apart.** With `-Worktree`, a job runs in its own copy of the repository, on its own branch.
 

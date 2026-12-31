@@ -23,7 +23,7 @@ you are the supervisor and you answer for the result:
        relay "<sub-task>" -Check "<PowerShell command>" -Window
 
    It must print `relay: RUNNING ... (pid N)`; anything else means it is NOT
-   running. `REFUSED: ...` (from `relay -Wait`, within a minute) carries Xingchi's
+   running. `REFUSED: ...` (from `relay -Wait`, usually within a minute) carries Xingchi's
    own reason, usually a dead key or a client it does not accept: tell the user,
    do not retry, never disguise the client. A check that needs quotes goes in a script file. Add
    `-Worktree` if you or anyone else will edit this folder meanwhile: one
@@ -48,9 +48,10 @@ you are the supervisor and you answer for the result:
    you did not check (`relay -Status` reports without waiting).
 
 - If your prompt says you are a relay worker leg, never run `relay`.
-- Options: `-Effort medium|high|xhigh|max` (default high), `-MaxLegs N` (default 30).
+- Options: `-Effort medium|high|xhigh|max` (default high), `-MaxLegs N` (default 30),
+  `-QuietMinutes N` (default 20: a session silent that long is closed and replaced).
 - Workers are real, visible Codex sessions with a program, login and history of their
-  own in `~/.relay`; the user's own Codex (`~/.codex`) is never touched. Xingchi refuses
+  own in `~/.relay`; the user's own Codex keeps its login, settings and history. Xingchi refuses
   `codex exec` and OpenCode.
 - Xingchi bans keys for test questions, IQ tests, gateways and shared or rotated
   accounts: give workers real jobs only, and never call Xingchi yourself.
