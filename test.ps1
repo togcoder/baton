@@ -5,6 +5,8 @@ test.ps1 - checks relay's loop with a fake Codex, so it costs no requests.
 #>
 $relay = Join-Path $PSScriptRoot 'relay.ps1'
 $env:XINGCHI_API_KEY = 'test-key'
+$env:TERM = 'dumb'                  # what agent apps give the commands they run
+$env:CODEX_HOME = 'C:\my-own-codex'   # the user's own Codex
 $script:fails = 0
 function Check($name, $ok) {
     if ($ok) { Write-Host "ok   $name" } else { Write-Host "FAIL $name" -ForegroundColor Red; $script:fails++ }
@@ -19,6 +21,7 @@ $env:RELAY_HOME = $fake
 New-Item -ItemType Directory "$fake\cli\node_modules\.bin", "$fake\plan" | Out-Null
 Set-Content "$fake\cli\node_modules\.bin\codex.cmd" "@powershell -NoProfile -ExecutionPolicy Bypass -File `"$fake\codex.ps1`" %*" -Encoding ascii
 Set-Content "$fake\codex.ps1" -Encoding ascii @'
+if ($env:TERM -eq 'dumb') { exit 1 }    # the real one asks "Continue anyway?" and waits forever
 $fake = $env:RELAY_HOME
 $prompt = $args[-1]
 $model = $args[[array]::IndexOf($args, '-m') + 1]
@@ -67,6 +70,7 @@ try {
     Check 'two legs, then DONE exits 0' ($code -eq 0 -and $global:legs -eq 2)
     Check 'each leg is a fresh Codex session with the chosen model and effort' ($global:sawArgs -match '-m gpt-6.1-sol -c model_reasoning_effort=high Read \.relay/PROTOCOL\.md' -and $global:sawArgs -notmatch 'resume|exec')
     Check 'workers have a Codex home of their own that trusts this repo' ((Get-Content "$fake\codex\config.toml" -Raw) -match 'base_url = "https://api.xingchiapi.com/v1"' -and (Get-Content "$fake\codex\config.toml" -Raw).Contains($tmp.ToLower().Replace('\', '\\')))
+    Check 'the calling shell keeps its own CODEX_HOME and TERM' ($env:CODEX_HOME -eq 'C:\my-own-codex' -and $env:TERM -eq 'dumb')
     Check 'no session is left running' (-not (Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -like "*$fake\codex.ps1*" }))
     Check 'Vietnamese task saved intact as UTF-8' ([IO.File]::ReadAllText("$tmp\.relay\TASK.md") -eq $vi)
     Check '.relay/ stays out of git' (-not (git status --porcelain))

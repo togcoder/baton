@@ -173,9 +173,9 @@ Remove-Item (Join-Path $dir 'RESULT'), (Join-Path $dir 'CHECK.txt') -ErrorAction
 $relayHome = if ($env:RELAY_HOME) { $env:RELAY_HOME } else { "$HOME\.relay" }   # test.ps1 sets RELAY_HOME
 $codex = "$relayHome\cli\node_modules\.bin\codex.cmd"
 if (-not (Test-Path $codex)) { Write-Error "No Codex for the workers in $relayHome\cli. Run install.ps1."; exit 1 }
-$env:CODEX_HOME = "$relayHome\codex"
-New-Item -ItemType Directory -Force $env:CODEX_HOME | Out-Null
-$config = "$env:CODEX_HOME\config.toml"
+$codexHome = "$relayHome\codex"
+New-Item -ItemType Directory -Force $codexHome | Out-Null
+$config = "$codexHome\config.toml"
 if (-not (Test-Path $config)) {
     [IO.File]::WriteAllText($config, @'
 # Written by relay for its workers. Your own Codex (~/.codex) is separate.
@@ -204,18 +204,24 @@ function Invoke-Worker($prompt, $level = $Effort) {
     $mark = 'relay-' + [guid]::NewGuid().ToString('N').Substring(0, 12)    # finds this session's file among parallel ones
     $show = if ($SkipProbe) { @{ NoNewWindow = $true } } else { @{ WindowStyle = 'Minimized' } }   # a relay window shows Codex in itself
     $began = $last = Get-Date
-    $p = Start-Process $codex -WorkingDirectory $work -PassThru @show -ArgumentList '--dangerously-bypass-approvals-and-sandbox',
-        '-m', $Model, '-c', "model_reasoning_effort=$level", "`"$prompt ($mark)`""
+    # Agent apps give their commands TERM=dumb, and Codex then stops to ask "Continue anyway?";
+    # its window is a real console, so drop that. Put both back: this may be the user's own shell.
+    $mine = $env:CODEX_HOME, $env:TERM
+    $env:CODEX_HOME = $codexHome; $env:TERM = $null
+    try {
+        $p = Start-Process $codex -WorkingDirectory $work -PassThru @show -ArgumentList '--dangerously-bypass-approvals-and-sandbox',
+            '-m', $Model, '-c', "model_reasoning_effort=$level", "`"$prompt ($mark)`""
+    } finally { $env:CODEX_HOME, $env:TERM = $mine }
     $file = $end = $null; $seen = ''
     try {
         while (-not $end) {
             Start-Sleep 1
             $exited = $p.HasExited                # before the last look at the file
             if (-not $file) {
-                $file = Get-ChildItem "$env:CODEX_HOME\sessions" -Recurse -Filter *.jsonl -ErrorAction SilentlyContinue |
+                $file = Get-ChildItem "$codexHome\sessions" -Recurse -Filter *.jsonl -ErrorAction SilentlyContinue |
                     Where-Object { $_.CreationTime -ge $began.AddMinutes(-1) -and (Select-String -Quiet -SimpleMatch $mark -LiteralPath $_.FullName) } |
                     Select-Object -First 1 -ExpandProperty FullName
-                if (-not $file -and ((Get-Date) - $began).TotalSeconds -gt 90) { $script:failed = 'Codex opened but began no session in 90 seconds'; return }
+                if (-not $file -and ((Get-Date) - $began).TotalSeconds -gt 90) { $script:failed = 'Codex opened but began no session in 90 seconds; it may be asking something in its window'; return }
             }
             if ($file) {
                 $tail = @(Get-Content -LiteralPath $file -Tail 5 -Encoding UTF8)
