@@ -59,7 +59,7 @@ cd baton
 powershell -ExecutionPolicy Bypass -File install.ps1
 ```
 
-The installer puts a [Codex](https://github.com/openai/codex) for the workers in `~/.relay`, with settings, login and history of its own. The Codex you use yourself keeps its login, settings and history; it only gets the rule above in its `AGENTS.md`. The key goes into an environment variable, never into a file in the repository. You can run the installer again at any time to update.
+The installer puts a [Codex](https://github.com/openai/codex) for the workers in `~/.relay`, with settings, login and history of its own. The Codex you use yourself keeps its login, settings and history; it only gets the rule above in its `AGENTS.md`. The key goes into an environment variable, never into a file in the repository. Everything baton keeps is in that one folder, so to keep it on another drive, move it there and leave a link (`mklink /J`) in its place. You can run the installer again at any time to update.
 
 ## Commands
 
@@ -69,7 +69,7 @@ The installer puts a [Codex](https://github.com/openai/codex) for the workers in
 | `relay .\task.md` | Reads the job from a file |
 | `-Check "command"` | The command that has to pass before the job counts as done |
 | `-Window` | Runs in its own minimised window, which closes when the job ends |
-| `-Worktree` | Works in a separate copy on a new branch |
+| `-Worktree` | Works in a separate copy on a new branch, in `~/.relay/worktrees` |
 | `-Effort medium\|high\|xhigh\|max` | How hard the worker thinks |
 | `relay -Wait -Minutes 30` | Waits, then prints the report |
 | `relay -Status` | Prints the report now |

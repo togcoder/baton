@@ -19,7 +19,7 @@ so the Codex you use yourself keeps its login, settings and history untouched.
   relay -Wait -Minutes 30           # block until the worker ends (or time is up), then report
   relay -Status                     # report now, without waiting
   relay "Fix: ..." -Check "..." -Window    # send it back with feedback (new sub-task, same folder)
-  relay "sub-task" -Worktree -Window       # work in a new git worktree + branch next to the repo
+  relay "sub-task" -Worktree -Window       # work in a new git worktree + branch, in ~/.relay/worktrees
   relay                             # continue the sub-task already in .relay/ (this window)
 
 Report: RUNNING / FINISHED: DONE|BLOCKED|STALLED|MAXLEGS|REFUSED, check PASSED/FAILED
@@ -128,13 +128,14 @@ if (-not $env:XINGCHI_API_KEY) { Write-Error 'XINGCHI_API_KEY is not set. Run in
 
 if ($Task -and (Test-Path -LiteralPath $Task -PathType Leaf)) { $Task = Get-Content -LiteralPath $Task -Raw -Encoding UTF8 }
 
+$relayHome = if ($env:RELAY_HOME) { $env:RELAY_HOME } else { "$HOME\.relay" }   # test.ps1 sets RELAY_HOME
 $work = (Get-Location).Path
 if ($Worktree) {
     if (-not $Task) { Write-Error '-Worktree needs a task.'; exit 1 }
     $root = git rev-parse --show-toplevel 2>$null
     if ($LASTEXITCODE -ne 0) { Write-Error '-Worktree needs a git repo with at least one commit.'; exit 1 }
     $branch = 'relay-' + (Get-Date -Format 'MMdd-HHmmss-fff')
-    $work = Join-Path (Split-Path $root) ((Split-Path $root -Leaf) + '-' + $branch)
+    $work = "$relayHome\worktrees\" + (Split-Path $root -Leaf) + '-' + $branch      # everything relay keeps is in one folder, which can be a link to another drive
     git worktree add -q $work -b $branch
     if ($LASTEXITCODE -ne 0) { exit 1 }
     Write-Host "relay: working in $work on branch $branch. Merge that branch when done."
@@ -175,7 +176,6 @@ Remove-Item (Join-Path $dir 'RESULT'), (Join-Path $dir 'CHECK.txt') -ErrorAction
 # The worker is the real Codex, unmodified, in a console window you can watch and type in:
 # Xingchi accepts only that client (`codex exec` and OpenCode get 403, December 2026).
 # Its program, settings, login and history live in ~/.relay, apart from the user's own ~/.codex.
-$relayHome = if ($env:RELAY_HOME) { $env:RELAY_HOME } else { "$HOME\.relay" }   # test.ps1 sets RELAY_HOME
 $codex = "$relayHome\cli\node_modules\.bin\codex.cmd"
 if (-not (Test-Path $codex)) { Write-Error "No Codex for the workers in $relayHome\cli. Run install.ps1."; exit 1 }
 $codexHome = "$relayHome\codex"

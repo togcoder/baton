@@ -153,8 +153,8 @@ try {
     Check 'two idle legs stop with exit 1' ($code -eq 1 -and $global:legs -eq 2)
 
     $code = Invoke-Relay @('STATUS: DONE') @{ Task = 'task d'; Worktree = $true }
-    $wt = Get-ChildItem (Split-Path $tmp) -Directory -Filter ((Split-Path $tmp -Leaf) + '-relay-*') | Select-Object -First 1
-    Check '-Worktree runs in a new worktree' ($code -eq 0 -and $wt -and (Test-Path "$($wt.FullName)\.relay\TASK.md"))
+    $wt = Get-ChildItem "$fake\worktrees" -Directory -Filter ((Split-Path $tmp -Leaf) + '-relay-*') | Select-Object -First 1
+    Check '-Worktree runs in a new worktree, in relay''s own folder' ($code -eq 0 -and $wt -and (Test-Path "$($wt.FullName)\.relay\TASK.md"))
     Check '-Worktree leaves the original folder alone' ([IO.File]::ReadAllText("$tmp\.relay\TASK.md") -eq 'task c')
     Check 'every session was real work, never a test question' (-not (Get-Content "$fake\prompts" | Where-Object { $_ -notlike 'Read .relay/PROTOCOL.md*' }))
     Check '-Worktree creates a relay-* branch' ([bool](git branch --list 'relay-*'))
